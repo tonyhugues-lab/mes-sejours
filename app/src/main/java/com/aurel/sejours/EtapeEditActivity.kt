@@ -1,0 +1,278 @@
+package com.aurel.sejours
+
+import android.content.Intent
+import android.os.Bundle
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.widget.ArrayAdapter
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import com.aurel.sejours.data.Db
+import com.aurel.sejours.data.DocumentItem
+import com.aurel.sejours.databinding.ActivityEtapeEditBinding
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.timepicker.MaterialTimePicker
+import org.json.JSONArray
+import java.util.Locale
+
+class EtapeEditActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_JOURNEE_ID = "journee_id"
+        const val EXTRA_SEJOUR_ID = "sejour_id"
+        const val EXTRA_ETAPE_ID = "etape_id"
+        const val EXTRA_AJOUT = "ajout"
+    }
+
+    private lateinit var db: Db
+    private lateinit var binding: ActivityEtapeEditBinding
+    private var journeeId: Long = -1
+    private var sejourId: Long = -1
+    private var etapeId: Long = -1
+    private var heure: String? = null
+    private var heureFin: String? = null
+    private var rang: Double? = null
+    private var ordre: Double? = null
+    private var lat: Double? = null
+    private var lon: Double? = null
+    private var documentId: Long? = null
+    private val docs = ArrayList<DocumentItem>()
+    private val libellesDoc = ArrayList<String>()
+
+    private val pickMap = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            lat = res.data?.getDoubleExtra("lat", 0.0)
+            lon = res.data?.getDoubleExtra("lon", 0.0)
+            res.data?.getStringExtra("nom")?.let { nom ->
+                if (nom.isNotEmpty()) binding.etLieu.setText(nom)
+            }
+            majPosition()
+        }
+    }
+
+    private val nouveauDoc = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == RESULT_OK) {
+            val id = res.data?.getLongExtra(DocumentEditActivity.EXTRA_DOC_ID_RESULT, -1) ?: -1
+            if (id > 0) {
+                chargerDocs()
+                documentId = id
+                majDoc()
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityEtapeEditBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        db = Db(this)
+        setSupportActionBar(binding.toolbar)
+        binding.toolbar.setNavigationOnClickListener { finish() }
+
+        journeeId = intent.getLongExtra(EXTRA_JOURNEE_ID, -1)
+        sejourId = intent.getLongExtra(EXTRA_SEJOUR_ID, -1)
+        etapeId = intent.getLongExtra(EXTRA_ETAPE_ID, -1)
+
+        if (etapeId > 0) {
+            supportActionBar?.title = "Modifier l'étape"
+            db.etape(etapeId)?.let { e ->
+                heure = e.heure
+                heureFin = e.heureFin
+                rang = e.rang
+                ordre = e.ordre
+                binding.etLieu.setText(e.lieu)
+                binding.etDescription.setText(e.description)
+                lat = e.lat
+                lon = e.lon
+                documentId = e.documentId
+            }
+        } else {
+            supportActionBar?.title = "Nouvelle étape"
+        }
+
+        chargerDocs()
+        majDoc()
+        majHeure()
+        majHeureFin()
+        majPosition()
+
+        binding.btnHeure.setOnClickListener { choisirHeure() }
+        binding.btnHeureFin.setOnClickListener { choisirHeureFin() }
+        binding.btnPickMap.setOnClickListener { choisirSurCarte() }
+        binding.btnClearPos.setOnClickListener {
+            lat = null
+            lon = null
+            majPosition()
+        }
+        binding.btnNewDoc.setOnClickListener {
+            val i = Intent(this, DocumentEditActivity::class.java)
+            i.putExtra(DocumentEditActivity.EXTRA_SEJOUR_ID, sejourId)
+            nouveauDoc.launch(i)
+        }
+        binding.btnEnregistrer.setOnClickListener { enregistrer() }
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.menu_form, menu)
+        return true
+    }
+
+    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        menu.findItem(R.id.action_supprimer)?.isVisible = etapeId > 0
+        return super.onPrepareOptionsMenu(menu)
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == R.id.action_supprimer && etapeId > 0) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Supprimer cette étape ?")
+                .setPositiveButton("Supprimer") { _, _ ->
+                    db.deleteEtape(etapeId)
+                    finish()
+                }
+                .setNegativeButton("Annuler", null)
+                .show()
+            return true
+        }
+        return super.onOptionsItemSelected(item)
+    }
+
+    private fun chargerDocs() {
+        docs.clear()
+        docs.addAll(db.documents(sejourId))
+        libellesDoc.clear()
+        libellesDoc.add("Aucun document")
+        for (d in docs) {
+            libellesDoc.add("${d.type.emoji} ${d.nom} (${d.type.label})")
+        }
+        binding.actDoc.setAdapter(ArrayAdapter(this, android.R.layout.simple_list_item_1, libellesDoc))
+        binding.actDoc.setOnItemClickListener { _, _, position, _ ->
+            documentId = if (position == 0) null else docs[position - 1].id
+        }
+        binding.actDoc.setOnClickListener { binding.actDoc.showDropDown() }
+    }
+
+    private fun majDoc() {
+        val idx = if (documentId == null) {
+            0
+        } else {
+            docs.indexOfFirst { it.id == documentId } + 1
+        }
+        binding.actDoc.setText(libellesDoc.getOrElse(idx) { libellesDoc[0] }, false)
+    }
+
+    private fun majHeure() {
+        binding.btnHeure.text =
+            if (heure == null) "Heure (facultatif)" else "Heure : $heure"
+    }
+
+    private fun majHeureFin() {
+        binding.btnHeureFin.text =
+            if (heureFin == null) "Heure de fin (facultatif)" else "Heure de fin : $heureFin"
+    }
+
+    private fun choisirHeureFin() {
+        val nowH = Trajets.heureMaintenant().substringBefore(":").toIntOrNull() ?: 9
+        val h = heureFin?.substringBefore(":")?.toIntOrNull()
+            ?: (heure?.substringBefore(":")?.toIntOrNull()?.plus(1) ?: nowH)
+        val m = heureFin?.substringAfter(":", "")?.toIntOrNull() ?: 0
+        val picker = MaterialTimePicker.Builder().setHour(h.coerceIn(0, 23)).setMinute(m)
+            .setTimeFormat(if (android.text.format.DateFormat.is24HourFormat(this))
+                com.google.android.material.timepicker.TimeFormat.CLOCK_24H
+            else com.google.android.material.timepicker.TimeFormat.CLOCK_12H).build()
+        picker.addOnPositiveButtonClickListener {
+            heureFin = String.format(Locale.ROOT, "%02d:%02d", picker.hour, picker.minute)
+            majHeureFin()
+        }
+        picker.show(supportFragmentManager, "heureFin")
+    }
+
+    private fun majPosition() {
+        binding.tvPosition.text = if (lat != null && lon != null) {
+            String.format(Locale.ROOT, "Position : %.5f, %.5f", lat, lon)
+        } else {
+            "Position non définie"
+        }
+        binding.btnClearPos.visibility =
+            if (lat != null && lon != null) View.VISIBLE else View.GONE
+    }
+
+    private fun choisirHeure() {
+        val nowH = Trajets.heureMaintenant().substringBefore(":").toIntOrNull() ?: 9
+        val h = heure?.substringBefore(":")?.toIntOrNull() ?: nowH
+        val m = heure?.substringAfter(":", "")?.toIntOrNull() ?: 0
+        val picker = MaterialTimePicker.Builder().setHour(h).setMinute(m)
+            .setTimeFormat(if (android.text.format.DateFormat.is24HourFormat(this))
+                com.google.android.material.timepicker.TimeFormat.CLOCK_24H
+            else com.google.android.material.timepicker.TimeFormat.CLOCK_12H).build()
+        picker.addOnPositiveButtonClickListener {
+            heure = String.format(Locale.ROOT, "%02d:%02d", picker.hour, picker.minute)
+            majHeure()
+        }
+        picker.show(supportFragmentManager, "heure")
+    }
+
+    private fun choisirSurCarte() {
+        val i = Intent(this, MapPickerActivity::class.java)
+        if (lat != null && lon != null) {
+            i.putExtra("lat", lat)
+            i.putExtra("lon", lon)
+        }
+        db.sejour(sejourId)?.let { s ->
+            if (s.lat != null && s.lon != null) {
+                i.putExtra("clat", s.lat)
+                i.putExtra("clon", s.lon)
+                s.zoom?.let { i.putExtra("czoom", it) }
+            }
+        }
+        // Les points du jour (étapes numérotées, départ, arrivée) pour que la
+        // carte montre où on en est et cadre correctement.
+        val ja = JSONArray()
+        var n = 0
+        for (e in db.etapes(journeeId)) {
+            if (e.trajetJson != null || e.description.startsWith("≈")) continue
+            val la = e.lat ?: continue
+            val lo = e.lon ?: continue
+            n++
+            ja.put(JSONArray().put(la).put(lo).put(n.toString()))
+        }
+        db.journee(journeeId)?.let { j ->
+            if (j.departLat != null && j.departLon != null) {
+                ja.put(JSONArray().put(j.departLat).put(j.departLon).put("Départ"))
+            }
+            if (j.arriveeLat != null && j.arriveeLon != null) {
+                ja.put(JSONArray().put(j.arriveeLat).put(j.arriveeLon).put("Arrivée"))
+            }
+        }
+        i.putExtra("pts", ja.toString())
+        pickMap.launch(i)
+    }
+
+    private fun enregistrer() {
+        val lieu = binding.etLieu.text?.toString()?.trim().orEmpty()
+        val description = binding.etDescription.text?.toString()?.trim().orEmpty()
+        if (lieu.isEmpty()) {
+            toast("Le nom de l'étape est obligatoire")
+            return
+        }
+        if (lieu.isEmpty() && description.isEmpty()) {
+            toast("Renseignez au moins un lieu ou une description")
+            return
+        }
+        if (etapeId > 0) {
+            db.updateEtape(etapeId, heure, lieu.ifEmpty { null }, description, lat, lon, documentId, heureFin, rang, ordre)
+        } else {
+            db.insertEtape(journeeId, heure, lieu.ifEmpty { null }, description, lat, lon, documentId, heureFin, null, null)
+            // Signale un AJOUT : la journée recadrera sa carte sur le nouveau point.
+            val r = Intent()
+            r.putExtra(EXTRA_AJOUT, true)
+            setResult(RESULT_OK, r)
+        }
+        finish()
+    }
+
+    private fun toast(msg: String) =
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+}

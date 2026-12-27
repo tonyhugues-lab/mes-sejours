@@ -1,0 +1,20 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# APK de build (livrables locaux)
+*.apk
+
+# Données personnelles et maquettes (hors dépôt)
+japon-journees-2027.json
+jour-harajuku.json
+sejour-japon.json
+ajout-hotel-japon.json
+maquettes-*.html
+maquettes-icons-2.png

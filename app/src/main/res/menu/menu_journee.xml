@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_trajets"
+        android:title="Trajets entre les points"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_modifier_journee"
+        android:title="Modifier la journée"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_supprimer_journee"
+        android:title="Supprimer la journée"
+        app:showAsAction="never" />
+</menu>
