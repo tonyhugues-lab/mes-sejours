@@ -151,7 +151,47 @@ object BilletViews {
             else "Trajet"
             val horaires = if (debut.isNotEmpty()) "$debut → $fin" else "$dmin min"
             if (i > 0) col.addView(separateur(context))
-            col.addView(ligneTrajet(context, mode, txt, horaires))
+
+            val bloc = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            bloc.addView(ligneTrajet(context, mode, txt, horaires))
+
+            // Ligne de traduction (si le texte est en japonais).
+            val tvTrad = note(context, "", 11.5f, false, 0xFF6D4C41.toInt(), top = 2)
+            tvTrad.visibility = View.GONE
+            bloc.addView(tvTrad)
+
+            // Ligne d'infos : compagnie, nombre d'arrêts, codes des arrêts, direction.
+            val nbArr = leg.optInt("nbArrets", 0)
+            val codeDe = leg.optString("codeDe", "")
+            val codeA = leg.optString("codeA", "")
+            val direction = leg.optString("direction", "")
+            val info = listOf(
+                leg.optString("operateur", ""),
+                if (nbArr > 0) (if (nbArr == 1) "1 arrêt" else "$nbArr arrêts") else "",
+                if (codeDe.isNotEmpty() && codeA.isNotEmpty()) "$codeDe → $codeA" else "",
+                if (direction.isNotEmpty()) "direction $direction" else ""
+            ).filter { it.isNotEmpty() }.joinToString(" · ")
+            val japInfo = info.isNotEmpty() && Traduction.estJaponais(info)
+            val tvInfo = note(
+                context, if (japInfo) "" else info, 11.5f, false, 0xFF8D6E63.toInt(), top = 2
+            )
+            tvInfo.visibility = if (info.isEmpty()) View.GONE else View.VISIBLE
+            bloc.addView(tvInfo)
+            col.addView(bloc)
+
+            if (mode != "WALK") {
+                Traduction.traduire(context, txt) { fr ->
+                    if (fr != null) {
+                        tvTrad.text = fr
+                        tvTrad.visibility = View.VISIBLE
+                    }
+                }
+                if (japInfo) {
+                    Traduction.traduire(context, info) { fr ->
+                        if (fr != null) tvInfo.text = fr
+                    }
+                }
+            }
         }
 
         if (footer) {

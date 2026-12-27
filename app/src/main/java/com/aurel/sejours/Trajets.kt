@@ -113,7 +113,9 @@ object Trajets {
 
     data class LegTrajet(
         val mode: String, val ligne: String, val de: String, val a: String,
-        val dureeMin: Int, val debut: String, val fin: String
+        val dureeMin: Int, val debut: String, val fin: String,
+        val direction: String = "", val operateur: String = "",
+        val codeDe: String = "", val codeA: String = "", val nbArrets: Int = 0
     )
 
     data class ItineraireTrajet(
@@ -132,16 +134,24 @@ object Trajets {
                 val jl = it.getJSONArray("legs")
                 for (i in 0 until jl.length()) {
                     val leg = jl.getJSONObject(i)
+                    val f = leg.getJSONObject("from")
+                    val t = leg.getJSONObject("to")
+                    val inter = leg.optJSONArray("intermediateStops")
                     legs.add(
                         LegTrajet(
                             mode = leg.getString("mode"),
                             ligne = leg.optString("routeShortName", "")
                                 .ifEmpty { leg.optString("displayName", "") },
-                            de = leg.getJSONObject("from").optString("name", ""),
-                            a = leg.getJSONObject("to").optString("name", ""),
+                            de = f.optString("name", ""),
+                            a = t.optString("name", ""),
                             dureeMin = leg.optDouble("duration", 0.0).toInt() / 60,
                             debut = hhmm(leg.optString("startTime")),
-                            fin = hhmm(leg.optString("endTime"))
+                            fin = hhmm(leg.optString("endTime")),
+                            direction = leg.optString("headsign", ""),
+                            operateur = leg.optString("agencyName", ""),
+                            codeDe = f.optString("stopCode", ""),
+                            codeA = t.optString("stopCode", ""),
+                            nbArrets = if (inter != null) inter.length() + 1 else 0
                         )
                     )
                 }

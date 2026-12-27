@@ -126,6 +126,11 @@ class TrajetPickerActivity : AppCompatActivity() {
             o.put("dureeMin", l.dureeMin)
             o.put("debut", l.debut)
             o.put("fin", l.fin)
+            o.put("direction", l.direction)
+            o.put("operateur", l.operateur)
+            o.put("codeDe", l.codeDe)
+            o.put("codeA", l.codeA)
+            o.put("nbArrets", l.nbArrets)
             jl.put(o)
         }
         j.put("legs", jl)
