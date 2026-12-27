@@ -40,7 +40,15 @@ class ImageViewerActivity : AppCompatActivity() {
         setContentView(root)
 
         val path = intent.getStringExtra(EXTRA_PATH)
-        val bmp = path?.let { BitmapFactory.decodeFile(it) }
+        val bmp = when {
+            path == null -> null
+            path.startsWith("content://") -> contentResolver.openFileDescriptor(
+                android.net.Uri.parse(path), "r"
+            )?.use { pfd ->
+                BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor)
+            }
+            else -> BitmapFactory.decodeFile(path)
+        }
         if (bmp == null) {
             finish()
             return

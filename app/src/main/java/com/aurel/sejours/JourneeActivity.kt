@@ -67,6 +67,14 @@ class JourneeActivity : AppCompatActivity() {
     private val traces = ArrayList<Polyline>()
     private val tracesSauv = ArrayList<TraceSauve>()
 
+    // Photos de la galerie correspondant aux étapes de la journée (jamais exportées).
+    private var photosJour: List<PhotoGalerie> = emptyList()
+    private val demandePermPhotos = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { accorde ->
+        if (accorde) chargerPhotos()
+    }
+
     // Retour depuis « Nouvelle étape » : la carte recadre pour inclure le
     // point ajouté (au retour d'une modification, le zoom est conservé).
     private val ajoutEtape = registerForActivityResult(
@@ -93,6 +101,7 @@ class JourneeActivity : AppCompatActivity() {
         adapter = EtapeAdapter()
         binding.rvEtapes.layoutManager = LinearLayoutManager(this)
         binding.rvEtapes.adapter = adapter
+        if (!Galerie.permissionAccordee(this)) demandePermPhotos.launch(Galerie.permission(this))
 
         // En scrollant la liste, la couverture remonte pour laisser la carte en haut.
         binding.rvEtapes.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -191,6 +200,10 @@ class JourneeActivity : AppCompatActivity() {
         binding.map.onDetach()
     }
 
+    private fun chargerPhotos() {
+        photosJour = Galerie.photosDuJour(this, journee.date)
+    }
+
     private fun refresh() {
         majCouverture()
         val j = db.journee(journeeId)
@@ -200,6 +213,7 @@ class JourneeActivity : AppCompatActivity() {
         }
         journee = j
         chargerTrace(j.traceJson)
+        chargerPhotos()
         supportActionBar?.title = journee.nom?.let { "$it — ${Dates.longFr(j.date)}" }
             ?: "Journée du ${Dates.longFr(j.date)}"
 
@@ -871,6 +885,15 @@ class JourneeActivity : AppCompatActivity() {
                     }
                     show()
                 }
+            }
+            // Nombre de photos de la galerie correspondant à l'étape (jour + GPS).
+            val photos = Galerie.photosEtape(photosJour, e.lat, e.lon)
+            b.btnPhotos.visibility = if (photos.isEmpty()) View.GONE else View.VISIBLE
+            b.btnPhotos.text = "📷 ${photos.size} " + if (photos.size > 1) "photos" else "photo"
+            b.btnPhotos.setOnClickListener {
+                val i = Intent(this@JourneeActivity, PhotosEtapeActivity::class.java)
+                i.putExtra(PhotosEtapeActivity.EXTRA_ETAPE_ID, e.id)
+                startActivity(i)
             }
             // Un clic sur l'étape centre la carte sur ce point (déplacement immédiat).
             // Un double-clic zoome en plus au niveau 16.
