@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
         db = Db(this)
         setSupportActionBar(binding.toolbar)
+        UpdateChecker.verifier(this)
 
         adapter = SejourAdapter()
         binding.rvSejours.layoutManager = LinearLayoutManager(this)
