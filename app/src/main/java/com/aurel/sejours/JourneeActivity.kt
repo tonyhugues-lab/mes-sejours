@@ -761,6 +761,36 @@ class JourneeActivity : AppCompatActivity() {
     private fun toast(msg: String) =
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
+    /** Ouvre le document d'une étape : visionneuse si image, sinon application externe. */
+    private fun voirDocument(docId: Long) {
+        val d = db.document(docId)
+        val f = d?.fichier?.let { java.io.File(it) }?.takeIf { it.exists() }
+        if (f == null) {
+            toast("Aucun fichier joint à ce document")
+            return
+        }
+        val ext = f.name.lowercase().substringAfterLast('.', "")
+        if (ext in listOf("jpg", "jpeg", "png", "webp", "gif", "bmp")) {
+            startActivity(
+                Intent(this, ImageViewerActivity::class.java)
+                    .putExtra(ImageViewerActivity.EXTRA_PATH, f.absolutePath)
+            )
+        } else {
+            try {
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    this, "$packageName.fileprovider", f
+                )
+                val type = contentResolver.getType(uri) ?: "application/octet-stream"
+                startActivity(
+                    Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                )
+            } catch (ex: Exception) {
+                toast("Impossible d'ouvrir le fichier")
+            }
+        }
+    }
+
     private fun couleur(attr: Int): Int {
         val ta = theme.obtainStyledAttributes(intArrayOf(attr))
         val c = ta.getColor(0, 0)
@@ -821,11 +851,26 @@ class JourneeActivity : AppCompatActivity() {
             val aDoc = e.documentId != null && e.documentNom != null
             b.btnDoc.visibility = if (aDoc) View.VISIBLE else View.GONE
             b.btnDoc.text = "📄 ${e.documentNom}"
-            b.btnDoc.setOnClickListener {
-                val i = Intent(this@JourneeActivity, DocumentEditActivity::class.java)
-                i.putExtra(DocumentEditActivity.EXTRA_DOC_ID, e.documentId)
-                i.putExtra(DocumentEditActivity.EXTRA_SEJOUR_ID, sejourId)
-                startActivity(i)
+            b.btnDoc.setOnClickListener { anchor ->
+                androidx.appcompat.widget.PopupMenu(this@JourneeActivity, anchor).apply {
+                    menu.add(0, 1, 0, "Voir")
+                    menu.add(0, 2, 1, "Modifier")
+                    setOnMenuItemClickListener { item ->
+                        when (item.itemId) {
+                            1 -> voirDocument(e.documentId!!)
+                            2 -> {
+                                val i = Intent(
+                                    this@JourneeActivity, DocumentEditActivity::class.java
+                                )
+                                i.putExtra(DocumentEditActivity.EXTRA_DOC_ID, e.documentId)
+                                i.putExtra(DocumentEditActivity.EXTRA_SEJOUR_ID, sejourId)
+                                startActivity(i)
+                            }
+                        }
+                        true
+                    }
+                    show()
+                }
             }
             // Un clic sur l'étape centre la carte sur ce point (déplacement immédiat).
             // Un double-clic zoome en plus au niveau 16.
