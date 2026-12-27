@@ -18,13 +18,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
         db.execSQL(
             "CREATE TABLE sejours (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
                 "nom TEXT NOT NULL, date_debut TEXT NOT NULL, date_fin TEXT NOT NULL, " +
-                "pays TEXT, lat REAL, lon REAL, zoom REAL)"
-        )
-        db.execSQL(
-            "CREATE TABLE documents (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
-                "sejour_id INTEGER NOT NULL, nom TEXT NOT NULL, type TEXT NOT NULL, " +
-                "date TEXT, heure TEXT, fichier TEXT, notes TEXT, lat REAL, lon REAL, " +
-                "date_fin TEXT, heure_fin TEXT)"
+                "pays TEXT, lat REAL, lon REAL, zoom REAL, couverture TEXT)"
         )
         db.execSQL(
             "CREATE TABLE journees (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
@@ -32,6 +26,12 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
                 "depart_nom TEXT, depart_lat REAL, depart_lon REAL, " +
                 "arrivee_nom TEXT, arrivee_lat REAL, arrivee_lon REAL, " +
                 "couverture TEXT, trace_json TEXT)"
+        )
+        db.execSQL(
+            "CREATE TABLE documents (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "sejour_id INTEGER NOT NULL, nom TEXT NOT NULL, type TEXT NOT NULL, " +
+                "date TEXT, heure TEXT, fichier TEXT, notes TEXT, lat REAL, lon REAL, " +
+                "date_fin TEXT, heure_fin TEXT)"
         )
         db.execSQL(
             "CREATE TABLE etapes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
