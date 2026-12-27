@@ -110,7 +110,7 @@ class JourneeActivity : AppCompatActivity() {
 
         OfflineCarte.brancher(this, binding.map)
         binding.map.setMultiTouchControls(true)
-        binding.map.setBuiltInZoomControls(false)
+        binding.map.setBuiltInZoomControls(false) // pas de boutons +/- par défaut
         val sejour = db.sejour(sejourId)
         if (sejour?.lat != null && sejour.lon != null) {
             binding.map.controller.setCenter(GeoPoint(sejour.lat, sejour.lon))
@@ -121,8 +121,7 @@ class JourneeActivity : AppCompatActivity() {
         }
 
         // Boutons + / − en bas à droite de la carte.
-        binding.btnZoomIn.setOnClickListener { binding.map.controller.zoomIn() }
-        binding.btnZoomOut.setOnClickListener { binding.map.controller.zoomOut() }
+        // (retirés à la demande : zoom au pincement uniquement)
 
         // Le FAB déplie la liste des actions : nouvelle étape / Google Maps.
         binding.fab.setOnClickListener {

@@ -44,6 +44,7 @@ class MapPickerActivity : AppCompatActivity() {
 
         OfflineCarte.brancher(this, binding.map)
         binding.map.setMultiTouchControls(true)
+        binding.map.setBuiltInZoomControls(false) // pas de boutons +/- par défaut
 
         val lat0 = intent.getDoubleExtra("lat", Double.NaN)
         val lon0 = intent.getDoubleExtra("lon", Double.NaN)
