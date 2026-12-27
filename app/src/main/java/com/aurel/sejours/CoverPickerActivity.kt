@@ -96,6 +96,7 @@ class CoverPickerActivity : AppCompatActivity() {
                         if (urls.isEmpty()) View.VISIBLE else View.GONE
                 } else {
                     endReached = false
+                    page = p
                     val debut = urls.size
                     urls.addAll(list)
                     adapter.notifyItemRangeInserted(debut, list.size)
