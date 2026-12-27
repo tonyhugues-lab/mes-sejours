@@ -123,16 +123,32 @@ object SejourJson {
             val lat = o.dbl("lat"); val lon = o.dbl("lon")
             val dateFin = o.str("date_fin"); val heureFin = o.str("heure_fin")
             val exist = docsEx.firstOrNull { it.nom == nomDoc }
+            // Fichier joint au document (base64) présent dans le JSON : copié
+            // dans files/docs/<séjour>/ comme un fichier choisi à la main.
+            val b64Doc = o.optString("fichier_b64").ifEmpty { null }
+            var fichierDoc = exist?.fichier
+            if (b64Doc != null) {
+                try {
+                    val nettoye = (o.optString("fichier_nom").ifEmpty { nomDoc })
+                        .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    val dir = java.io.File(filesDir, "docs/$sid").apply { mkdirs() }
+                    val f = java.io.File(dir, "${System.currentTimeMillis()}_$nettoye")
+                    f.writeBytes(android.util.Base64.decode(b64Doc, android.util.Base64.NO_WRAP))
+                    fichierDoc = f.absolutePath
+                } catch (ex: Exception) {
+                    DebugLog.e("APP", "document fichier_b64 illisible", ex)
+                }
+            }
             val idDoc = if (exist != null) {
-                // Conserve le fichier déjà joint (non exporté).
+                // Conserve le fichier déjà joint (non exporté), sauf si un nouveau est fourni.
                 db.updateDocument(
-                    exist.id, nomDoc, type, date, heure, exist.fichier, notes,
+                    exist.id, nomDoc, type, date, heure, fichierDoc, notes,
                     lat, lon, dateFin, heureFin
                 )
                 exist.id
             } else {
                 val newId = db.insertDocument(
-                    sid, nomDoc, type, date, heure, null, notes,
+                    sid, nomDoc, type, date, heure, fichierDoc, notes,
                     lat, lon, dateFin, heureFin
                 )
                 db.document(newId)?.let { docsEx.add(it) }
