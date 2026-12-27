@@ -8,7 +8,8 @@ import java.io.File
 
 /**
  * Import / export d'un séjour (avec documents, journées et étapes) au format JSON.
- * Les fichiers joints (PDF…) ne sont pas exportés : seul le nom est conservé à titre indicatif.
+ * Tout est exporté : GPS, tracés, couverture séjour/journée et fichiers joints
+ * (documents), embarqués en base64.
  */
 object SejourJson {
 
@@ -28,6 +29,13 @@ object SejourJson {
         sj.putOpt("lat", s.lat)
         sj.putOpt("lon", s.lon)
         sj.putOpt("zoom", s.zoom)
+        s.couverture?.let { p ->
+            val f = java.io.File(p)
+            if (f.exists()) {
+                sj.put("couverture_b64", android.util.Base64.encodeToString(
+                    f.readBytes(), android.util.Base64.NO_WRAP))
+            }
+        }
 
         val docs = JSONArray()
         for (d in db.documents(sejourId)) {
@@ -36,7 +44,14 @@ object SejourJson {
             o.put("type", d.type.name)
             o.putOpt("date", d.date)
             o.putOpt("heure", d.heure)
-            d.fichier?.let { o.put("fichier_nom", File(it).name) }
+            d.fichier?.let { p ->
+                val f = java.io.File(p)
+                o.put("fichier_nom", f.name)
+                if (f.exists()) {
+                    o.put("fichier_b64", android.util.Base64.encodeToString(
+                        f.readBytes(), android.util.Base64.NO_WRAP))
+                }
+            }
             o.putOpt("notes", d.notes)
             o.putOpt("lat", d.lat)
             o.putOpt("lon", d.lon)
@@ -64,6 +79,7 @@ object SejourJson {
                         f.readBytes(), android.util.Base64.NO_WRAP))
                 }
             }
+            o.putOpt("trace_json", j.traceJson)
             val etapes = JSONArray()
             for (e in db.etapes(j.id)) {
                 val eo = JSONObject()
@@ -75,6 +91,8 @@ object SejourJson {
                 eo.putOpt("document", e.documentNom)
                 eo.putOpt("heure_fin", e.heureFin)
                 eo.putOpt("ordre", e.ordre)
+                eo.putOpt("rang", e.rang)
+                eo.putOpt("trajet_json", e.trajetJson)
                 etapes.put(eo)
             }
             o.put("etapes", etapes)
@@ -100,12 +118,26 @@ object SejourJson {
         val sid = cible?.let { c -> db.sejours().firstOrNull { it.nom == c }?.id }
             ?: run {
                 val nom = sj.optString("nom").ifBlank { "Séjour importé" }
+                // Couverture du séjour éventuellement embarquée en base64.
+                var cov: String? = null
+                val b64S = sj.optString("couverture_b64").ifEmpty { null }
+                if (b64S != null) {
+                    try {
+                        val dir = java.io.File(filesDir, "couvertures").apply { mkdirs() }
+                        val f = java.io.File(dir, "imp_sejour_${System.currentTimeMillis()}.jpg")
+                        f.writeBytes(android.util.Base64.decode(b64S, android.util.Base64.NO_WRAP))
+                        cov = f.absolutePath
+                    } catch (ex: Exception) {
+                        DebugLog.e("APP", "couverture séjour illisible", ex)
+                    }
+                }
                 db.insertSejour(
                     nom,
                     sj.optString("date_debut"),
                     sj.optString("date_fin"),
                     sj.str("pays"),
-                    sj.dbl("lat"), sj.dbl("lon"), sj.dbl("zoom")
+                    sj.dbl("lat"), sj.dbl("lon"), sj.dbl("zoom"),
+                    cov
                 )
             }
 
@@ -182,13 +214,16 @@ object SejourJson {
                     DebugLog.e("APP", "couverture import illisible", ex)
                 }
             }
+            // Tracé de la journée éventuel (trajets réels).
+            val trace = o.str("trace_json")
             val exist = joursEx[date]
             val jid = if (exist != null) {
                 // Fusion : met la journée à jour et remplace ses étapes.
                 db.updateJournee(
                     exist.id, date, nom, departNom, departLat, departLon,
                     arriveeNom, arriveeLat, arriveeLon,
-                    couverture ?: exist.couverture, exist.traceJson
+                    couverture ?: exist.couverture,
+                    trace ?: exist.traceJson
                 )
                 db.etapes(exist.id).forEach { db.deleteEtape(it.id) }
                 exist.id
@@ -197,7 +232,7 @@ object SejourJson {
                     sid, date, nom,
                     departNom, departLat, departLon,
                     arriveeNom, arriveeLat, arriveeLon,
-                    couverture
+                    couverture, trace
                 )
             }
             val etapes = o.optJSONArray("etapes") ?: JSONArray()
@@ -212,8 +247,9 @@ object SejourJson {
                     eo.dbl("lat"), eo.dbl("lon"),
                     docNom?.let { docParNom[it] },
                     eo.str("heure_fin"),
-                    null,
-                    eo.dbl("ordre")
+                    eo.dbl("rang"),
+                    eo.dbl("ordre"),
+                    eo.str("trajet_json")
                 )
             }
         }
