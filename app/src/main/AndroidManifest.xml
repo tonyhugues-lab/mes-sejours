@@ -35,6 +35,7 @@
         <activity android:name=".MapPickerActivity" android:exported="false" />
         <activity android:name=".CoverPickerActivity" android:exported="false" />
         <activity android:name=".DebugActivity" android:exported="false" />
+        <activity android:name=".AboutActivity" android:exported="false" />
         <activity android:name=".TrajetPickerActivity" android:exported="false" />
         <activity android:name=".TrajetDetailActivity" android:exported="false" />
         <activity android:name=".ImageViewerActivity" android:exported="false" />
