@@ -147,6 +147,7 @@ class JourneeActivity : AppCompatActivity() {
 
         // Boutons zoom en bas à droite de la carte.
         binding.btnZoomIn.setOnClickListener { binding.map.controller.zoomIn() }
+        binding.btnPleinEcran.setOnClickListener { basculerPleinEcran() }
         binding.btnZoomOut.setOnClickListener { binding.map.controller.zoomOut() }
 
         // Le FAB déplie la liste des actions : nouvelle étape / Google Maps.
@@ -834,6 +835,40 @@ class JourneeActivity : AppCompatActivity() {
     }
     private val couleurNormale by lazy {
         couleur(com.google.android.material.R.attr.colorSurface)
+    }
+
+    // ------------------------------------------- plein écran de la carte
+
+    private var pleinEcranJournee = false
+
+    /** La carte de la journée prend toute la place (liste masquée), ou revient. */
+    private fun basculerPleinEcran() {
+        pleinEcranJournee = !pleinEcranJournee
+        val cadre = binding.map.parent as View
+        val lp = cadre.layoutParams as android.widget.LinearLayout.LayoutParams
+        if (pleinEcranJournee) {
+            binding.zoneEtapes.visibility = View.GONE
+            binding.fab.visibility = View.GONE
+            binding.fabMenu.visibility = View.GONE
+            lp.height = 0
+            lp.weight = 1f
+        } else {
+            binding.zoneEtapes.visibility = View.VISIBLE
+            binding.fab.visibility = View.VISIBLE
+            lp.height = (220 * resources.displayMetrics.density).toInt()
+            lp.weight = 0f
+        }
+        cadre.layoutParams = lp
+        cadre.requestLayout()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (pleinEcranJournee) {
+            basculerPleinEcran()
+            return
+        }
+        super.onBackPressed()
     }
 
     /** Ouvre le lien web d'une étape dans le navigateur (schéma ajouté si absent). */

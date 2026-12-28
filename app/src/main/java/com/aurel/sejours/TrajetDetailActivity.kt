@@ -4,6 +4,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.aurel.sejours.data.Db
@@ -48,7 +49,7 @@ class TrajetDetailActivity : AppCompatActivity() {
         OfflineCarte.brancher(this, binding.map)
         binding.map.setMultiTouchControls(true) // zoom au pincement
         binding.map.setBuiltInZoomControls(false) // boutons personnalisés
-        MiniCarte.envelopper(binding.map)
+        MiniCarte.envelopper(binding.map, surPleinEcran = { basculerPleinEcran() })
         // Centre immédiat : osmdroid se met en page avant le cadrage du tracé
         // (post-mise en page) ; sans centre, la première mise en page plante.
         binding.map.controller.setCenter(GeoPoint(e.lat ?: 46.6, e.lon ?: 2.4))
@@ -255,6 +256,39 @@ class TrajetDetailActivity : AppCompatActivity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    // ------------------------------------------- plein écran de la carte
+
+    private var pleinEcran = false
+
+    /** La carte passe en pleine page (le billet défile masqué), ou revient. */
+    private fun basculerPleinEcran() {
+        pleinEcran = !pleinEcran
+        val cadre = binding.map.parent as View
+        val lp = cadre.layoutParams as android.widget.LinearLayout.LayoutParams
+        if (pleinEcran) {
+            binding.scroll.visibility = View.GONE
+            binding.appBar.visibility = View.GONE
+            lp.height = android.widget.LinearLayout.LayoutParams.MATCH_PARENT
+            lp.weight = 1f
+        } else {
+            binding.scroll.visibility = View.VISIBLE
+            binding.appBar.visibility = View.VISIBLE
+            lp.height = dp(320)
+            lp.weight = 0f
+        }
+        cadre.layoutParams = lp
+        cadre.requestLayout()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (pleinEcran) {
+            basculerPleinEcran()
+            return
+        }
+        super.onBackPressed()
+    }
 
     override fun onResume() {
         super.onResume()

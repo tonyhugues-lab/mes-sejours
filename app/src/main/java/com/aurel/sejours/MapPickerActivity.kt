@@ -45,7 +45,14 @@ class MapPickerActivity : AppCompatActivity() {
         OfflineCarte.brancher(this, binding.map)
         binding.map.setMultiTouchControls(true)
         binding.map.setBuiltInZoomControls(false) // boutons personnalisés
-        MiniCarte.envelopper(binding.map)
+        MiniCarte.envelopper(binding.map, surPleinEcran = { basculerPleinEcran() })
+        // La barre du bas recouvrirait les boutons de la pile : la relever.
+        val cadreCarte = binding.map.parent as android.widget.FrameLayout
+        (cadreCarte.getChildAt(1) as? android.view.ViewGroup)?.let { pile ->
+            val lp = pile.layoutParams as android.widget.FrameLayout.LayoutParams
+            lp.bottomMargin = (150 * resources.displayMetrics.density).toInt()
+            pile.layoutParams = lp
+        }
 
         val lat0 = intent.getDoubleExtra("lat", Double.NaN)
         val lon0 = intent.getDoubleExtra("lon", Double.NaN)
@@ -244,6 +251,37 @@ class MapPickerActivity : AppCompatActivity() {
         val ty = size / 2f - (p.descent() + p.ascent()) / 2
         c.drawText(n.toString(), size / 2f, ty, p)
         return BitmapDrawable(resources, bmp)
+    }
+
+    // ------------------------------------------- plein écran de la carte
+
+    private var pleinEcran = false
+
+    /** Masque toolbar, recherche et barre du bas : la carte remplit l'écran. */
+    private fun basculerPleinEcran() {
+        pleinEcran = !pleinEcran
+        val v = if (pleinEcran) View.GONE else View.VISIBLE
+        binding.appBar.visibility = v
+        binding.barreRecherche.visibility = v
+        binding.barreBas.visibility = v
+        // La pile ne doit plus être relevée quand la barre du bas disparaît.
+        val pile = (binding.map.parent as android.widget.FrameLayout).getChildAt(1)
+        (pile as? android.view.ViewGroup)?.let { p ->
+            val lp = p.layoutParams as android.widget.FrameLayout.LayoutParams
+            lp.bottomMargin =
+                if (pleinEcran) (12 * resources.displayMetrics.density).toInt()
+                else (150 * resources.displayMetrics.density).toInt()
+            p.layoutParams = lp
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (pleinEcran) {
+            basculerPleinEcran()
+            return
+        }
+        super.onBackPressed()
     }
 
     private fun poser(point: GeoPoint, label: String? = null) {

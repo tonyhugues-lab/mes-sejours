@@ -168,6 +168,8 @@ class TrajetPickerActivity : AppCompatActivity() {
 
         // Carte du tracé encaissée dans le bloc, coins arrondis.
         val geo = Trajets.geoItineraire(raw, k).map { GeoPoint(it[0], it[1]) }
+        val de = GeoPoint(fromLat, fromLon)
+        val arr = GeoPoint(toLat, toLon)
         val holder = com.google.android.material.card.MaterialCardView(this).apply {
             radius = dp(12).toFloat()
             cardElevation = 0f
@@ -179,12 +181,16 @@ class TrajetPickerActivity : AppCompatActivity() {
             lp.topMargin = dp(12)
             layoutParams = lp
         }
-        val (cadreCarte, map) = MiniCarte.nouvelle(this, 170)
+        val (cadreCarte, map) = MiniCarte.nouvelle(this, 170, surPleinEcran = {
+            MiniCarte.pleinEcran(this, "Itinéraire n°${k + 1}") { m ->
+                MiniCarte.tracer(m, geo, de, arr)
+                if (geo.size >= 2) MiniCarte.zoomApresMesure(m, geo)
+                else MiniCarte.centreApresMesure(m, de)
+            }
+        })
         holder.addView(cadreCarte)
         block.addView(holder)
         maps.add(map)
-        val de = GeoPoint(fromLat, fromLon)
-        val arr = GeoPoint(toLat, toLon)
         MiniCarte.tracer(map, geo, de, arr)
         if (geo.size >= 2) MiniCarte.zoomApresMesure(map, geo)
         else MiniCarte.centreApresMesure(map, de)

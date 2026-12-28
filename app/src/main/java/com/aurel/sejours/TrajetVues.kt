@@ -240,7 +240,10 @@ object MiniCarte {
      *  direct du MapView comme une surcouche géolocalisée (LayoutParams avec
      *  geoPoint nul → NPE à la première mise en page). Renvoie l'enveloppe à
      *  placer dans l'arbre. */
-    fun envelopper(map: MapView, tailleDp: Float = 40f, margeDp: Float = 12f): android.widget.FrameLayout {
+    fun envelopper(
+        map: MapView, tailleDp: Float = 40f, margeDp: Float = 12f,
+        surPleinEcran: (() -> Unit)? = null
+    ): android.widget.FrameLayout {
         val ctx = map.context
         val wrapper = android.widget.FrameLayout(ctx)
         val parent = map.parent as? android.view.ViewGroup
@@ -255,11 +258,14 @@ object MiniCarte {
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT
         )
         wrapper.addView(map)
-        wrapper.addView(pileBoutons(ctx, map, tailleDp, margeDp))
+        wrapper.addView(pileBoutons(ctx, map, tailleDp, margeDp, surPleinEcran))
         return wrapper
     }
 
-    private fun pileBoutons(ctx: Context, map: MapView, tailleDp: Float, margeDp: Float): LinearLayout {
+    private fun pileBoutons(
+        ctx: Context, map: MapView, tailleDp: Float, margeDp: Float,
+        surPleinEcran: (() -> Unit)? = null
+    ): LinearLayout {
         fun px(v: Float) = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
         val pile = LinearLayout(ctx)
         pile.orientation = LinearLayout.VERTICAL
@@ -277,7 +283,62 @@ object MiniCarte {
         tvMoins.setOnClickListener { map.controller.zoomOut() }
         pile.addView(tvPlus)
         pile.addView(tvMoins)
+        if (surPleinEcran != null) {
+            val tvFs = bouton(ctx, "⛶", px(tailleDp), px(6f))
+            tvFs.setOnClickListener { surPleinEcran() }
+            pile.addView(tvFs)
+        }
         return pile
+    }
+
+    /** Ouvre une carte en plein écran (dialogue pleine page) ; l'appelant
+     *  redessine les surcouches (tracés, marqueurs) sur la carte fournie. */
+    fun pleinEcran(context: Context, titre: String, dessiner: (MapView) -> Unit) {
+        val dlg = android.app.Dialog(context)
+        val racine = android.widget.FrameLayout(context)
+        val map = MapView(context)
+        OfflineCarte.brancher(context, map)
+        map.setBuiltInZoomControls(false)
+        map.setMultiTouchControls(true)
+        map.controller.setCenter(GeoPoint(46.6, 2.4))
+        map.controller.setZoom(5.0)
+        val wrapper = envelopper(map, 34f, 10f)
+        racine.addView(
+            wrapper,
+            android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        val d = context.resources.displayMetrics.density
+        val fermer = bouton(context, "×", (34 * d).toInt(), 0)
+        fermer.layoutParams = android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            setMargins((12 * d).toInt(), (12 * d).toInt(), (12 * d).toInt(), 0)
+        }
+        fermer.setOnClickListener { dlg.dismiss() }
+        racine.addView(fermer)
+        dlg.setContentView(racine)
+        // Fond du window par défaut (9-patch) : inset gris autour de la carte.
+        dlg.window?.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
+        )
+        racine.setBackgroundColor(0xFF101418.toInt())
+        dlg.window?.setLayout(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        dlg.setOnDismissListener {
+            map.onPause()
+            map.onDetach()
+        }
+        dlg.show()
+        map.onResume()
+        dessiner(map)
+        DebugLog.i("CARTE", "plein écran « $titre » ouvert")
     }
 
     private fun bouton(ctx: Context, texte: String, taille: Int, margeHaut: Int): TextView =
@@ -294,7 +355,9 @@ object MiniCarte {
         }
 
     /** Mini-carte encaissée dans son enveloppe : (conteneur à placer, carte). */
-    fun nouvelle(context: Context, hauteurDp: Int): Pair<android.widget.FrameLayout, MapView> {
+    fun nouvelle(
+        context: Context, hauteurDp: Int, surPleinEcran: (() -> Unit)? = null
+    ): Pair<android.widget.FrameLayout, MapView> {
         val m = MapView(context)
         OfflineCarte.brancher(context, m)
         m.setBuiltInZoomControls(false) // boutons personnalisés ci-dessous
@@ -307,7 +370,7 @@ object MiniCarte {
             (v.parent as? android.view.ViewGroup)?.requestDisallowInterceptTouchEvent(true)
             false
         }
-        val wrapper = envelopper(m, 28f, 6f)
+        val wrapper = envelopper(m, 28f, 6f, surPleinEcran)
         val lp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, BilletViews.dp(context, hauteurDp)
         )
