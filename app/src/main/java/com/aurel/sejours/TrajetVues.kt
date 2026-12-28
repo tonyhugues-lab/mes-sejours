@@ -447,27 +447,25 @@ object MiniCarte {
             maxWidth = (240 * d).toInt()
             elevation = 4 * d
         }
-        parent.addView(
-            tv,
-            android.widget.FrameLayout.LayoutParams(
-                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+        // Mesure immédiate et marges posées avant l'ajout : la bulle naît déjà
+        // sur le marqueur (sans le saut depuis le coin haut-gauche).
+        tv.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(
+                (240 * d).toInt(), android.view.View.MeasureSpec.AT_MOST
+            ),
+            android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED)
         )
+        val p = android.graphics.Point()
+        map.projection.toPixels(marker.position, p)
+        val r = (20 * d).toInt() // rayon du marqueur : la bulle passe au-dessus
+        val lp = android.widget.FrameLayout.LayoutParams(
+            tv.measuredWidth, android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.leftMargin =
+            (p.x - tv.measuredWidth / 2).coerceIn(0, (parent.width - tv.measuredWidth).coerceAtLeast(0))
+        lp.topMargin = (p.y - tv.measuredHeight - r).coerceAtLeast(0)
+        parent.addView(tv, lp)
         bulles[cle] = tv
-        tv.post {
-            val p = android.graphics.Point()
-            map.projection.toPixels(marker.position, p)
-            val r = (20 * d).toInt() // rayon du marqueur : la bulle passe au-dessus
-            val x = (p.x - tv.width / 2).coerceIn(0, (parent.width - tv.width).coerceAtLeast(0))
-            val y = (p.y - tv.height - r).coerceAtLeast(0)
-            val lp = android.widget.FrameLayout.LayoutParams(
-                tv.width, android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            lp.leftMargin = x
-            lp.topMargin = y
-            tv.layoutParams = lp
-        }
     }
 
     /** Mini-carte encaissée dans son enveloppe : (conteneur à placer, carte). */
