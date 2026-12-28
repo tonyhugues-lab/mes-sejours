@@ -249,7 +249,9 @@ class TrajetDetailActivity : AppCompatActivity() {
     /** La carte passe en pleine page (le billet défile masqué), ou revient. */
     private fun basculerPleinEcran() {
         pleinEcran = !pleinEcran
-        val cadre = binding.map.parent as View
+        // L'enveloppe de boutons (MiniCarte.envelopper) se trouve entre la carte
+        // et ce cadre : on pilote le cadre du XML, pas le parent immédiat.
+        val cadre: View = binding.mapFrame
         val lp = cadre.layoutParams as android.widget.LinearLayout.LayoutParams
         if (pleinEcran) {
             binding.scroll.visibility = View.GONE

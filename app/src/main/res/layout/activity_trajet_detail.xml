@@ -34,6 +34,7 @@
     <!-- La carte reste visible en bas : le billet défile au-dessus.
          Enveloppe FrameLayout : support de la bulle d'info posée au-dessus du point. -->
     <FrameLayout
+        android:id="@+id/mapFrame"
         android:layout_width="match_parent"
         android:layout_height="320dp">
 
