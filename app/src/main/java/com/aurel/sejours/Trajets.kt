@@ -94,6 +94,198 @@ object Trajets {
         return JSONObject(getJson(u))
     }
 
+    // ------------------------------------------- zone non couverte : hybrides
+
+    /** Encode une polyline (algorithme Google), précision donnée. */
+    fun encodePolyline(coords: List<DoubleArray>, precision: Int = 6): String {
+        val factor = Math.pow(10.0, precision.toDouble())
+        val sb = StringBuilder()
+        var prevLat = 0
+        var prevLon = 0
+        for (c in coords) {
+            val lat = Math.round(c[0] * factor).toInt()
+            val lon = Math.round(c[1] * factor).toInt()
+            sb.append(encodeChunk(lat - prevLat)).append(encodeChunk(lon - prevLon))
+            prevLat = lat
+            prevLon = lon
+        }
+        return sb.toString()
+    }
+
+    private fun encodeChunk(v0: Int): String {
+        var v = v0
+        if (v < 0) v = v.inv()
+        v = v shl 1
+        val sb = StringBuilder()
+        while (v >= 0x20) {
+            sb.append((((0x20 or (v and 0x1F)) + 63).toChar()))
+            v = v shr 5
+        }
+        sb.append((v + 63).toChar())
+        return sb.toString()
+    }
+
+    /** Itinéraire à pied OSRM (géométrie + minutes), null si indisponible. */
+    private fun osrmFootSync(
+        flat: Double, flon: Double, tlat: Double, tlon: Double
+    ): Pair<List<DoubleArray>, Int>? {
+        val hosts = listOf(
+            "https://routing.openstreetmap.de/routed-foot/route/v1/foot",
+            "https://router.project-osrm.org/route/v1/foot"
+        )
+        for (h in hosts) {
+            try {
+                val r = JSONObject(getJson("$h/$flon,$flat;$tlon,$tlat?overview=full&geometries=geojson"))
+                val route = r.getJSONArray("routes").getJSONObject(0)
+                val min = (route.getDouble("duration") / 60).toInt()
+                val coords = route.getJSONObject("geometry").getJSONArray("coordinates")
+                val geo = ArrayList<DoubleArray>()
+                for (i in 0 until coords.length()) {
+                    val c = coords.getJSONArray(i)
+                    geo.add(doubleArrayOf(c.getDouble(1), c.getDouble(0)))
+                }
+                if (geo.isNotEmpty()) return geo to min
+            } catch (ex: Exception) {
+                DebugLog.e("TRAJETS", "osrmFootSync via $h échoué", ex)
+            }
+        }
+        return null
+    }
+
+    private fun isoLocal(dateIso: String, hhmm: String, offset: String): String =
+        "${dateIso}T$hhmm:00$offset"
+
+    /** Décale un ISO "AAAA-MM-JJTHH:mm:ss±ZZ:ZZ" de `min` minutes. */
+    private fun isoApres(iso: String, min: Int): String = try {
+        val h = iso.substring(11, 13).toInt()
+        val m = iso.substring(14, 16).toInt()
+        val t = (((h * 60 + m + min) % 1440) + 1440) % 1440
+        "${iso.substring(0, 11)}%02d:%02d:00%s".format(t / 60, t % 60, iso.substring(19))
+    } catch (ex: Exception) {
+        iso
+    }
+
+    private fun diffMin(isoA: String, isoB: String): Int = try {
+        val a = isoA.substring(11, 13).toInt() * 60 + isoA.substring(14, 16).toInt()
+        val b = isoB.substring(11, 13).toInt() * 60 + isoB.substring(14, 16).toInt()
+        b - a
+    } catch (ex: Exception) {
+        0
+    }
+
+    /**
+     * Quand l'arrivée n'est desservie par aucune ligne GTFS chargée (0 itinéraire
+     * MOTIS) : propose un trajet à pied complet (OSRM) puis des hybrides
+     * marche + bus/train jusqu'à un arrêt desservi proche de l'arrivée, la
+     * dernière marche étant recalculée à pied de cet arrêt au point.
+     * Renvoie un JSON « itineraries » au format MOTIS, ou null si rien à proposer.
+     */
+    private fun proposerCouverture(
+        flat: Double, flon: Double, tlat: Double, tlon: Double,
+        dateIso: String, deps: String, offset: String
+    ): String? {
+        val itins = ArrayList<JSONObject>()
+        // 1) trajet à pied complet.
+        val pied = osrmFootSync(flat, flon, tlat, tlon)
+        if (pied != null) {
+            val (geo, min) = pied
+            val debut = isoLocal(dateIso, deps, offset)
+            val leg = JSONObject()
+                .put("mode", "WALK")
+                .put("displayName", "Marche")
+                .put("from", JSONObject().put("name", "Point de départ"))
+                .put("to", JSONObject().put("name", "Point d'arrivée"))
+                .put("duration", min * 60.0)
+                .put("startTime", debut)
+                .put("endTime", isoApres(debut, min))
+                .put(
+                    "legGeometry", JSONObject()
+                        .put("precision", 6)
+                        .put("points", encodePolyline(geo))
+                )
+            itins.add(
+                JSONObject()
+                    .put("duration", min * 60.0)
+                    .put("startTime", debut)
+                    .put("endTime", isoApres(debut, min))
+                    .put("transfers", 0)
+                    .put("legs", org.json.JSONArray().put(leg))
+            )
+        }
+        // 2) hybrides : anneau de points sondés autour de l'arrivée ; un point
+        //    sondé qui renvoie un itinéraire révèle un arrêt desservis proche.
+        val m = 111320.0
+        val cosLat = Math.cos(Math.toRadians(tlat))
+        outer@ for (rayon in intArrayOf(600, 1200)) {
+            for (k in 0 until 8) {
+                val th = Math.toRadians(k * 45.0)
+                val plat = tlat + rayon * Math.cos(th) / m
+                val plon = tlon + rayon * Math.sin(th) / (m * cosLat)
+                val o = try {
+                    queryMotis(flat, flon, plat, plon, isoLocal(dateIso, deps, offset))
+                } catch (ex: Exception) {
+                    continue
+                }
+                val it0 = o.optJSONArray("itineraries")?.optJSONObject(0) ?: continue
+                val legs = it0.optJSONArray("legs") ?: continue
+                var idxEg = -1
+                for (i in legs.length() - 1 downTo 0) {
+                    if (legs.getJSONObject(i).optString("mode") == "WALK") {
+                        idxEg = i
+                        break
+                    }
+                }
+                // Il faut un legs de transport avant la marche de sortie.
+                if (idxEg < 1) continue
+                val eg = legs.getJSONObject(idxEg)
+                val lg = eg.optJSONObject("legGeometry") ?: continue
+                val pts = try {
+                    decodePolyline(lg.getString("points"), lg.optInt("precision", 6))
+                } catch (ex: Exception) {
+                    continue
+                }
+                if (pts.isEmpty()) continue
+                val s2 = pts[0] // début de la marche de sortie = arrêt desservi
+                val eg2 = osrmFootSync(s2[0], s2[1], tlat, tlon) ?: continue
+                val (geoEg, minEg) = eg2
+                val startEg = legs.getJSONObject(idxEg - 1).optString("endTime", "")
+                if (startEg.isEmpty()) continue
+                val nomArret = eg.optJSONObject("from")?.optString("name", "")
+                    ?.ifEmpty { "arrêt" } ?: "arrêt"
+                val legEg = JSONObject()
+                    .put("mode", "WALK")
+                    .put("displayName", "Marche")
+                    .put("from", JSONObject().put("name", nomArret))
+                    .put("to", JSONObject().put("name", "Point d'arrivée"))
+                    .put("duration", minEg * 60.0)
+                    .put("startTime", startEg)
+                    .put("endTime", isoApres(startEg, minEg))
+                    .put(
+                        "legGeometry", JSONObject()
+                            .put("precision", 6)
+                            .put("points", encodePolyline(geoEg))
+                    )
+                val nl = org.json.JSONArray()
+                for (i in 0 until legs.length()) if (i != idxEg) nl.put(legs.getJSONObject(i))
+                nl.put(legEg)
+                it0.put("legs", nl)
+                it0.put("endTime", isoApres(startEg, minEg))
+                val dmin = diffMin(it0.optString("startTime", ""), it0.optString("endTime", ""))
+                if (dmin > 0) it0.put("duration", dmin * 60.0)
+                DebugLog.i(
+                    "TRAJETS",
+                    "hybride : arrêt « $nomArret » à $rayon m, marche finale ≈ $minEg min"
+                )
+                itins.add(it0)
+                if (itins.size >= 4) break@outer
+            }
+        }
+        if (itins.isEmpty()) return null
+        val ja = org.json.JSONArray()
+        itins.forEach { ja.put(it) }
+        return JSONObject().put("itineraries", ja).toString()
+    }
+
     fun emojiMode(mode: String?): String = emoji(mode)
 
     /** Heure courante du système au format HH:mm (défaut des pickers). */
@@ -467,6 +659,16 @@ object Trajets {
                             raw = r
                             break
                         }
+                    }
+                }
+                if (raw == null && windowErr == null) {
+                    // Zone non couverte par les GTFS : pied complet + hybrides.
+                    val deps = departSouhaitee ?: heureMaintenant()
+                    val comb = proposerCouverture(flat, flon, tlat, tlon, dateIso, deps, offset)
+                    if (comb != null) {
+                        DebugLog.i("TRAJETS", "zone non couverte : pied complet + hybrides proposés")
+                        cb(comb, null)
+                        return@Thread
                     }
                 }
                 if (raw == null) {
