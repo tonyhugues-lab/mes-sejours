@@ -1,8 +1,11 @@
 package com.aurel.sejours
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -14,6 +17,14 @@ import java.net.URLEncoder
  * qu'une seule fois par texte. Les textes non japonais ne sont pas traduits.
  */
 object Traduction {
+
+    /**
+     * Scope dédié : [Traduction] est un objet process, sans activité à
+     * surveiller — ni lifecycleScope, ni GlobalScope. Une traduction lancée
+     * se poursuit même si la vue appelante est détruite ; le callback est
+     * livré sur le fil principal (scope = Dispatchers.Main).
+     */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val cache = HashMap<String, String>()
     private var charge = false
@@ -63,27 +74,32 @@ object Traduction {
             cb(null)
             return
         }
-        Thread {
-            val fr = try {
-                val u = URL(
-                    "https://api.mymemory.translated.net/get?q=" +
-                        URLEncoder.encode(texte, "UTF-8") + "&langpair=JA|FR"
-                )
-                val c = u.openConnection() as HttpURLConnection
-                c.connectTimeout = 12000
-                c.readTimeout = 12000
-                c.setRequestProperty("User-Agent", "MesSejours/1.0 (application personnelle)")
-                val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-                o.getJSONObject("responseData").optString("translatedText", "").ifEmpty { null }
-            } catch (e: Exception) {
-                DebugLog.e("TRAD", "traduction échouée ($texte)", e)
-                null
+        scope.launch {
+            // Requête et écriture du cache en IO ; retour sur le fil
+            // principal (scope) pour appeler le callback.
+            val fr = withContext(Dispatchers.IO) {
+                val r = try {
+                    val u = URL(
+                        "https://api.mymemory.translated.net/get?q=" +
+                            URLEncoder.encode(texte, "UTF-8") + "&langpair=JA|FR"
+                    )
+                    val c = u.openConnection() as HttpURLConnection
+                    c.connectTimeout = 12000
+                    c.readTimeout = 12000
+                    c.setRequestProperty("User-Agent", "MesSejours/1.0 (application personnelle)")
+                    val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                    o.getJSONObject("responseData").optString("translatedText", "").ifEmpty { null }
+                } catch (e: Exception) {
+                    DebugLog.e("TRAD", "traduction échouée ($texte)", e)
+                    null
+                }
+                if (r != null) {
+                    cache[cle] = r
+                    sauvegarder(ctx)
+                }
+                r
             }
-            if (fr != null) {
-                cache[cle] = fr
-                sauvegarder(ctx)
-            }
-            Handler(Looper.getMainLooper()).post { cb(fr) }
-        }.start()
+            cb(fr)
+        }
     }
 }

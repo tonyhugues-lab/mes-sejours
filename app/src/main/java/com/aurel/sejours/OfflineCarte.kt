@@ -7,8 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.sqlite.SQLiteDatabase
-import android.os.Handler
-import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.osmdroid.tileprovider.IRegisterReceiver
 import org.osmdroid.tileprovider.MapTileProviderArray
 import org.osmdroid.tileprovider.modules.ArchiveFileFactory
@@ -37,6 +41,14 @@ object OfflineCarte {
 
     @Volatile
     var annule = false
+
+    /**
+     * Scope dédié : [OfflineCarte] est un objet process, sans activité à
+     * surveiller — ni lifecycleScope, ni GlobalScope. L'annulation passe
+     * toujours par le drapeau [annule] (vérifié à chaque tuile) ; [delay]
+     * remplace Thread.sleep pour ne pas bloquer un fil.
+     */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private fun dossier(context: Context) = File(context.filesDir, "tuiles_hors_ligne")
 
@@ -99,74 +111,74 @@ object OfflineCarte {
     ) {
         annule = false
         val app = context.applicationContext
-        Thread {
-            val f = fichier(app)
-            f.parentFile?.mkdirs()
-            f.delete() // pack neuf
-            var db: SQLiteDatabase? = null
-            var ok = 0
-            var ko = 0
-            var octets = 0L
-            try {
-                db = SQLiteDatabase.openOrCreateDatabase(f, null)
-                db.execSQL(
-                    "CREATE TABLE IF NOT EXISTS tiles (zoom_level INTEGER, tile_column INTEGER, " +
-                        "tile_row INTEGER, tile_data BLOB)"
-                )
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_tiles ON tiles (zoom_level, tile_column, tile_row)")
-                val tuiles = listeTuiles(zone)
-                val total = tuiles.size
-                var i = 0
-                for (t in tuiles) {
-                    if (annule) break
-                    val z = t[0]
-                    val x = t[1]
-                    val y = t[2]
-                    try {
-                        val conn = (URL(SourcesCartes.urlTuile(z, x, y)).openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 15_000
-                            readTimeout = 20_000
-                            instanceFollowRedirects = true
-                            // les serveurs OSM rejettent les requêtes sans User-Agent.
-                            setRequestProperty("User-Agent", "MesSejours/1.0 (Android)")
-                        }
-                        if (conn.responseCode == 200) {
-                            val bytes = conn.inputStream.readBytes()
-                            // mbtiles stocke les rangées en TMS (y inversé).
-                            val cv = ContentValues().apply {
-                                put("zoom_level", z)
-                                put("tile_column", x)
-                                put("tile_row", (1 shl z) - 1 - y)
-                                put("tile_data", bytes)
+        scope.launch {
+            val (ok, ko, octets) = withContext(Dispatchers.IO) {
+                val f = fichier(app)
+                f.parentFile?.mkdirs()
+                f.delete() // pack neuf
+                var db: SQLiteDatabase? = null
+                var nbOk = 0
+                var nbKo = 0
+                var nbOctets = 0L
+                try {
+                    db = SQLiteDatabase.openOrCreateDatabase(f, null)
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS tiles (zoom_level INTEGER, tile_column INTEGER, " +
+                            "tile_row INTEGER, tile_data BLOB)"
+                    )
+                    db.execSQL("CREATE INDEX IF NOT EXISTS idx_tiles ON tiles (zoom_level, tile_column, tile_row)")
+                    val tuiles = listeTuiles(zone)
+                    val total = tuiles.size
+                    var i = 0
+                    for (t in tuiles) {
+                        if (annule) break
+                        val z = t[0]
+                        val x = t[1]
+                        val y = t[2]
+                        try {
+                            val conn = (URL(SourcesCartes.urlTuile(z, x, y)).openConnection() as HttpURLConnection).apply {
+                                connectTimeout = 15_000
+                                readTimeout = 20_000
+                                instanceFollowRedirects = true
+                                // les serveurs OSM rejettent les requêtes sans User-Agent.
+                                setRequestProperty("User-Agent", "MesSejours/1.0 (Android)")
                             }
-                            db.insert("tiles", null, cv)
-                            ok++
-                            octets += bytes.size
-                        } else {
-                            ko++
+                            if (conn.responseCode == 200) {
+                                val bytes = conn.inputStream.readBytes()
+                                // mbtiles stocke les rangées en TMS (y inversé).
+                                val cv = ContentValues().apply {
+                                    put("zoom_level", z)
+                                    put("tile_column", x)
+                                    put("tile_row", (1 shl z) - 1 - y)
+                                    put("tile_data", bytes)
+                                }
+                                db.insert("tiles", null, cv)
+                                nbOk++
+                                nbOctets += bytes.size
+                            } else {
+                                nbKo++
+                            }
+                            conn.disconnect()
+                        } catch (e: Exception) {
+                            nbKo++
                         }
-                        conn.disconnect()
-                    } catch (e: Exception) {
-                        ko++
+                        i++
+                        if (i % 5 == 0) {
+                            val fait = i
+                            withContext(Dispatchers.Main) { surProg(fait, total) }
+                        }
+                        delay(30) // pause entre tuiles, sans bloquer un fil
                     }
-                    i++
-                    if (i % 5 == 0) {
-                        val fait = i
-                        Handler(Looper.getMainLooper()).post { surProg(fait, total) }
-                    }
-                    Thread.sleep(30)
+                } catch (e: Exception) {
+                    DebugLog.e("OfflineCarte", "téléchargement : $e")
+                } finally {
+                    db?.close()
+                    if (annule) f.delete() // pack incomplet supprimé
                 }
-            } catch (e: Exception) {
-                DebugLog.e("OfflineCarte", "téléchargement : $e")
-            } finally {
-                db?.close()
-                if (annule) f.delete() // pack incomplet supprimé
+                Triple(nbOk, nbKo, nbOctets)
             }
-            val fOk = ok
-            val fKo = ko
-            val fOct = octets
-            Handler(Looper.getMainLooper()).post { surFin(fOk, fKo, fOct) }
-        }.start()
+            surFin(ok, ko, octets)
+        }
     }
 
     fun supprimer(context: Context) {

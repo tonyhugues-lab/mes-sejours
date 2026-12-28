@@ -4,6 +4,7 @@ import android.content.Intent
 import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import com.aurel.sejours.data.Db
 import com.aurel.sejours.data.DocumentType
 import com.aurel.sejours.data.Etape
@@ -11,6 +12,9 @@ import com.aurel.sejours.databinding.DialogTrajetBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -134,25 +138,30 @@ class DialogueTrajets(
             val p2 = pts[ti2]
             b.tvResult.text = "Calcul en cours…"
             if (b.rbPied.isChecked) {
-                Trajets.pied(p1.lat, p1.lon, p2.lat, p2.lon) { r ->
-                    activity.runOnUiThread { b.tvResult.text = r }
-                }
-                Trajets.piedGeo(p1.lat, p1.lon, p2.lat, p2.lon) { geo, min ->
-                    activity.runOnUiThread {
-                        if (geo.size >= 2) {
-                            // Le trajet à pied passe par la fenêtre de sélection
-                            // (« Choisir ce trajet ») comme bus/train.
-                            // La trace n'est mémorisée qu'au CHOIX de l'itinéraire.
-                            val debut = heureDep ?: Trajets.heureMaintenant()
-                            val j = Trajets.jsonPied(
-                                dateJournee, debut, if (min > 0) min else 1,
-                                labels.getOrNull(fi) ?: "Départ", labels.getOrNull(ti2) ?: "Arrivée",
-                                geo
-                            )
-                            val fPied = File(activity.filesDir, "trajet_pied.json")
-                            fPied.writeText(j)
-                            ouvrirPicker(fPied.absolutePath, p1, p2, heureDep)
-                        }
+                // Calcul à pied (OSRM) dans une coroutine annulée à la
+                // destruction de l'activité (lifecycleScope) : message et
+                // géométrie en IO, puis mise à jour de l'UI sur le fil
+                // principal.
+                activity.lifecycleScope.launch {
+                    val (msg, geoMin) = withContext(Dispatchers.IO) {
+                        Trajets.piedMessage(p1.lat, p1.lon, p2.lat, p2.lon) to
+                            Trajets.piedGeoSync(p1.lat, p1.lon, p2.lat, p2.lon)
+                    }
+                    b.tvResult.text = msg
+                    val (geo, min) = geoMin ?: (emptyList<DoubleArray>() to 0)
+                    if (geo.size >= 2) {
+                        // Le trajet à pied passe par la fenêtre de sélection
+                        // (« Choisir ce trajet ») comme bus/train.
+                        // La trace n'est mémorisée qu'au CHOIX de l'itinéraire.
+                        val debut = heureDep ?: Trajets.heureMaintenant()
+                        val j = Trajets.jsonPied(
+                            dateJournee, debut, if (min > 0) min else 1,
+                            labels.getOrNull(fi) ?: "Départ", labels.getOrNull(ti2) ?: "Arrivée",
+                            geo
+                        )
+                        val fPied = File(activity.filesDir, "trajet_pied.json")
+                        fPied.writeText(j)
+                        ouvrirPicker(fPied.absolutePath, p1, p2, heureDep)
                     }
                 }
             } else {
@@ -164,20 +173,26 @@ class DialogueTrajets(
                 val arriveeSouhaitee = if (heureDepManuelle) null else etapeTo?.heure
                 DebugLog.i("TRAJETS", "étapes liées : from=${etapeFrom?.heure}→${etapeFrom?.heureFin} " +
                     "to=${etapeTo?.heure} · depart=$departSouhaitee arrivee=$arriveeSouhaitee")
-                Trajets.planTransports(p1.lat, p1.lon, p2.lat, p2.lon, dateJournee,
-                    departSouhaitee, arriveeSouhaitee) { raw, fallback ->
-                    activity.runOnUiThread {
-                        if (raw == null) {
-                            b.tvResult.text = fallback ?: "Aucun itinéraire trouvé."
-                        } else {
-                            DebugLog.i("TRAJETS", "ouverture fenêtre itinéraires")
-                            b.tvResult.text = "Itinéraires ouverts dans la fenêtre dédiée."
-                            // Le JSON brut MOTIS peut être très volumineux : on le passe
-                            // par fichier (un Intent trop gros fait planer l'app).
-                            val fRaw = File(activity.filesDir, "trajet_raw.json")
-                            fRaw.writeText(raw)
-                            ouvrirPicker(fRaw.absolutePath, p1, p2, departSouhaitee)
-                        }
+                // Plan MOTIS dans une coroutine annulée à la destruction de
+                // l'activité (lifecycleScope) : calcul en IO, puis ouverture
+                // de la fenêtre sur le fil principal.
+                activity.lifecycleScope.launch {
+                    val (raw, fallback) = withContext(Dispatchers.IO) {
+                        Trajets.planTransportsSync(
+                            p1.lat, p1.lon, p2.lat, p2.lon, dateJournee,
+                            departSouhaitee, arriveeSouhaitee
+                        )
+                    }
+                    if (raw == null) {
+                        b.tvResult.text = fallback ?: "Aucun itinéraire trouvé."
+                    } else {
+                        DebugLog.i("TRAJETS", "ouverture fenêtre itinéraires")
+                        b.tvResult.text = "Itinéraires ouverts dans la fenêtre dédiée."
+                        // Le JSON brut MOTIS peut être très volumineux : on le passe
+                        // par fichier (un Intent trop gros fait planer l'app).
+                        val fRaw = File(activity.filesDir, "trajet_raw.json")
+                        fRaw.writeText(raw)
+                        ouvrirPicker(fRaw.absolutePath, p1, p2, departSouhaitee)
                     }
                 }
             }

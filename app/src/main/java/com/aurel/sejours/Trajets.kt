@@ -367,7 +367,14 @@ object Trajets {
         return out
     }
 
-    private fun piedSync(flat: Double, flon: Double, tlat: Double, tlon: Double): String {
+    /**
+     * Message « à pied » (OSRM) : durée et distance approximatives du trajet,
+     * ou message d'indisponibilité si les deux serveurs OSRM échouent.
+     * Version SYNCHRONE : à appeler depuis une coroutine sur Dispatchers.IO
+     * (les activités passent par lifecycleScope) ; les tests unitaires
+     * l'appellent directement avec le faux HTTP [httpGet].
+     */
+    fun piedMessage(flat: Double, flon: Double, tlat: Double, tlon: Double): String {
         val hosts = listOf(
             "https://routing.openstreetmap.de/routed-foot/route/v1/foot/",
             "https://router.project-osrm.org/route/v1/foot/"
@@ -388,10 +395,6 @@ object Trajets {
             }
         }
         return "🚶 À pied : calcul indisponible ($derniere)"
-    }
-
-    fun pied(flat: Double, flon: Double, tlat: Double, tlon: Double, cb: (String) -> Unit) {
-        Thread { cb(piedSync(flat, flon, tlat, tlon)) }.start()
     }
 
     /** Convertit "HH:mm" en minutes ; null si invalide. */
@@ -512,35 +515,14 @@ object Trajets {
         }
     }
 
-    /** Géométrie du trajet à pied via OSRM (overview=full) + durée en minutes. */
-    fun piedGeo(
-        flat: Double, flon: Double, tlat: Double, tlon: Double,
-        cb: (List<DoubleArray>, Int) -> Unit
-    ) {
-        Thread {
-            val hosts = listOf(
-                "https://routing.openstreetmap.de/routed-foot/route/v1/foot",
-                "https://router.project-osrm.org/route/v1/foot"
-            )
-            for (h in hosts) {
-                try {
-                    val r = JSONObject(httpGet("$h/$flon,$flat;$tlon,$tlat?overview=full&geometries=geojson"))
-                    val route = r.getJSONArray("routes").getJSONObject(0)
-                    val min = (route.getDouble("duration") / 60).toInt()
-                    val coords = route.getJSONObject("geometry").getJSONArray("coordinates")
-                    val geo = ArrayList<DoubleArray>()
-                    for (i in 0 until coords.length()) {
-                        val c = coords.getJSONArray(i)
-                        geo.add(doubleArrayOf(c.getDouble(1), c.getDouble(0)))
-                    }
-                    if (geo.isNotEmpty()) { cb(geo, min); return@Thread }
-                } catch (e: Exception) {
-                    DebugLog.e("TRAJETS", "piedGeo via $h échoué", e)
-                }
-            }
-            cb(emptyList(), 0)
-        }.start()
-    }
+    /**
+     * Géométrie du trajet à pied via OSRM (overview=full) + durée en minutes,
+     * ou null si les deux serveurs échouent. Version SYNCHRONE : à appeler
+     * depuis une coroutine sur Dispatchers.IO (voir DialogueTrajets).
+     */
+    fun piedGeoSync(
+        flat: Double, flon: Double, tlat: Double, tlon: Double
+    ): Pair<List<DoubleArray>, Int>? = osrmFootSync(flat, flon, tlat, tlon)
 
     /**
      * Construit un JSON au format MOTIS pour un trajet à pied, afin qu'il passe
@@ -589,128 +571,126 @@ object Trajets {
     }
 
     /**
-     * Retourne le JSON brut MOTIS s'il y a des itinéraires, sinon un message
-     * de repli (avec estimation à pied). La fenêtre de sélection les affiche.
+     * Version SYNCHRONE du plan de transports : renvoie un Pair
+     * « itinéraire brut MOTIS, message de repli » — l'un des deux est null.
+     * La fenêtre de sélection affiche les itinéraires. À appeler depuis une
+     * coroutine sur Dispatchers.IO (les activités passent par lifecycleScope) ;
+     * les tests unitaires l'appellent directement avec le faux HTTP [httpGet].
      *
      * @param departSouhaitee heure "HH:mm" à laquelle le trajet peut débuter
      *        (fin de l'étape précédente), sinon 09:00 par défaut.
      * @param arriveeSouhaitee heure "HH:mm" visée pour l'arrivée (heure de
      *        l'étape d'arrivée) : la requête est décalée pour y parvenir.
      */
-    fun planTransports(
+    fun planTransportsSync(
         flat: Double, flon: Double, tlat: Double, tlon: Double,
         dateIso: String,
         departSouhaitee: String?,
-        arriveeSouhaitee: String?,
-        cb: (raw: String?, fallback: String?) -> Unit
-    ) {
-        Thread {
-            try {
-                val offset = offsetDz()
-                DebugLog.i("TRAJETS", "plan transports $flat,$flon → $tlat,$tlon · date=$dateIso · " +
-                    "depart=$departSouhaitee arrivee=$arriveeSouhaitee")
+        arriveeSouhaitee: String?
+    ): Pair<String?, String?> {
+        return try {
+            val offset = offsetDz()
+            DebugLog.i("TRAJETS", "plan transports $flat,$flon → $tlat,$tlon · date=$dateIso · " +
+                "depart=$departSouhaitee arrivee=$arriveeSouhaitee")
 
-                fun urlMotis(date: String, time: String): String {
-                    val t = URLEncoder.encode("${date}T${time}:00$offset", "UTF-8")
-                    return "https://api.transitous.org/api/v6/plan?" +
-                        "fromPlace=$flat,$flon&toPlace=$tlat,$tlon&time=$t"
+            fun urlMotis(date: String, time: String): String {
+                val t = URLEncoder.encode("${date}T${time}:00$offset", "UTF-8")
+                return "https://api.transitous.org/api/v6/plan?" +
+                    "fromPlace=$flat,$flon&toPlace=$tlat,$tlon&time=$t"
+            }
+
+            var windowErr: String? = null
+            fun safeQuery(date: String, time: String): String? = try {
+                httpGet(urlMotis(date, time))
+            } catch (e: Exception) {
+                DebugLog.e("TRAJETS", "plan : requête $time échouée", e)
+                if (windowErr == null &&
+                    e.message?.contains("outside of loaded timetable window") == true
+                ) windowErr = e.message
+                null
+            }
+
+            fun valide(o: JSONObject?): Boolean =
+                o != null && !o.has("error") &&
+                    o.optJSONArray("itineraries") != null &&
+                    o.getJSONArray("itineraries").length() > 0
+
+            // Heures candidates : si une heure de départ est imposée (fin de
+            // l'étape précédente), on l'utilise telle quelle ; sinon on ajuste
+            // la requête pour viser l'heure d'arrivée de l'étape suivante.
+            val times = ArrayList<String>()
+            val target = if (departSouhaitee == null) hhmmToMin(arriveeSouhaitee) else null
+            if (target != null) {
+                var d = 8 * 60
+                for (pass in 0 until 3) {
+                    times.add(minToHhmm(d))
+                    val arr = hhmmToMin(heureArriveeMotis(safeQuery(dateIso, times.last())))
+                        ?: break
+                    val diff = arr - target
+                    if (Math.abs(diff) <= 2) break
+                    d -= diff
                 }
+            } else {
+                times.add(departSouhaitee ?: heureMaintenant())
+            }
 
-                var windowErr: String? = null
-                fun safeQuery(date: String, time: String): String? = try {
-                    httpGet(urlMotis(date, time))
-                } catch (e: Exception) {
-                    DebugLog.e("TRAJETS", "plan : requête $time échouée", e)
-                    if (windowErr == null &&
-                        e.message?.contains("outside of loaded timetable window") == true
-                    ) windowErr = e.message
-                    null
+            var raw: String? = null
+            for (t in times.asReversed()) {
+                val r = safeQuery(dateIso, t)
+                if (valide(JSONObject(r ?: "{}"))) {
+                    raw = r
+                    break
                 }
-
-                fun valide(o: JSONObject?): Boolean =
-                    o != null && !o.has("error") &&
-                        o.optJSONArray("itineraries") != null &&
-                        o.getJSONArray("itineraries").length() > 0
-
-                // Heures candidates : si une heure de départ est imposée (fin de
-                // l'étape précédente), on l'utilise telle quelle ; sinon on ajuste
-                // la requête pour viser l'heure d'arrivée de l'étape suivante.
-                val times = ArrayList<String>()
-                val target = if (departSouhaitee == null) hhmmToMin(arriveeSouhaitee) else null
-                if (target != null) {
-                    var d = 8 * 60
-                    for (pass in 0 until 3) {
-                        times.add(minToHhmm(d))
-                        val arr = hhmmToMin(heureArriveeMotis(safeQuery(dateIso, times.last())))
-                            ?: break
-                        val diff = arr - target
-                        if (Math.abs(diff) <= 2) break
-                        d -= diff
-                    }
-                } else {
-                    times.add(departSouhaitee ?: heureMaintenant())
-                }
-
-                var raw: String? = null
-                for (t in times.asReversed()) {
-                    val r = safeQuery(dateIso, t)
+            }
+            if (raw == null) {
+                // La date du séjour peut être hors de la fenêtre d'horaires :
+                // on réessaie avec la date du jour.
+                DebugLog.i("TRAJETS", "plan : repli sur la date du jour")
+                for (t in times) {
+                    val r = safeQuery(LocalDate.now().toString(), t)
                     if (valide(JSONObject(r ?: "{}"))) {
                         raw = r
                         break
                     }
                 }
-                if (raw == null) {
-                    // La date du séjour peut être hors de la fenêtre d'horaires :
-                    // on réessaie avec la date du jour.
-                    DebugLog.i("TRAJETS", "plan : repli sur la date du jour")
-                    for (t in times) {
-                        val r = safeQuery(LocalDate.now().toString(), t)
-                        if (valide(JSONObject(r ?: "{}"))) {
-                            raw = r
-                            break
-                        }
-                    }
-                }
-                if (raw == null && windowErr == null) {
-                    // Zone non couverte par les GTFS : pied complet + hybrides.
-                    val deps = departSouhaitee ?: heureMaintenant()
-                    val comb = proposerCouverture(flat, flon, tlat, tlon, dateIso, deps, offset)
-                    if (comb != null) {
-                        DebugLog.i("TRAJETS", "zone non couverte : pied complet + hybrides proposés")
-                        cb(comb, null)
-                        return@Thread
-                    }
-                }
-                if (raw == null) {
-                    // Message distinct selon la cause constatée :
-                    // 1) date du séjour hors de la fenêtre d'horaires GTFS ;
-                    // 2) requête valide mais aucune ligne ne dessert ces points.
-                    val wErr = windowErr
-                    val msg = if (wErr != null) {
-                        val fin = Regex("""(\d{4}-\d{2}-\d{2}) 00:00\[""")
-                            .find(wErr)?.groupValues?.get(1)
-                        val debut = Regex("""\[(\d{4}-\d{2}-\d{2})""")
-                            .find(wErr)?.groupValues?.get(1)
-                        "Les horaires bus/train/tram ne sont pas encore chargés jusqu'au " +
-                            frDate(dateIso) + "." +
-                            (if (fin != null && debut != null)
-                                " Les données GTFS disponibles couvrent le " +
-                                frDate(debut) + " au " + frDate(fin) + "."
-                            else "") +
-                            " Pour cette date, aucun itinéraire en transports n'est possible."
-                    } else {
-                        "Aucune ligne de bus/train/tram ne dessert ces points dans les " +
-                            "données GTFS chargées (zone non couverte)."
-                    }
-                    cb(null, msg + "\n\n" + piedSync(flat, flon, tlat, tlon))
-                    return@Thread
-                }
-                cb(raw, null)
-            } catch (e: Exception) {
-                cb(null, "Bus/train/tram indisponibles " +
-                    "( ${(e.message ?: e.javaClass.simpleName).take(120)} ).\n\n" +
-                    piedSync(flat, flon, tlat, tlon))
             }
-        }.start()
+            if (raw == null && windowErr == null) {
+                // Zone non couverte par les GTFS : pied complet + hybrides.
+                val deps = departSouhaitee ?: heureMaintenant()
+                val comb = proposerCouverture(flat, flon, tlat, tlon, dateIso, deps, offset)
+                if (comb != null) {
+                    DebugLog.i("TRAJETS", "zone non couverte : pied complet + hybrides proposés")
+                    return comb to null
+                }
+            }
+            if (raw == null) {
+                // Message distinct selon la cause constatée :
+                // 1) date du séjour hors de la fenêtre d'horaires GTFS ;
+                // 2) requête valide mais aucune ligne ne dessert ces points.
+                val wErr = windowErr
+                val msg = if (wErr != null) {
+                    val fin = Regex("""(\d{4}-\d{2}-\d{2}) 00:00\[""")
+                        .find(wErr)?.groupValues?.get(1)
+                    val debut = Regex("""\[(\d{4}-\d{2}-\d{2})""")
+                        .find(wErr)?.groupValues?.get(1)
+                    "Les horaires bus/train/tram ne sont pas encore chargés jusqu'au " +
+                        frDate(dateIso) + "." +
+                        (if (fin != null && debut != null)
+                            " Les données GTFS disponibles couvrent le " +
+                            frDate(debut) + " au " + frDate(fin) + "."
+                        else "") +
+                        " Pour cette date, aucun itinéraire en transports n'est possible."
+                } else {
+                    "Aucune ligne de bus/train/tram ne dessert ces points dans les " +
+                        "données GTFS chargées (zone non couverte)."
+                }
+                return null to (msg + "\n\n" + piedMessage(flat, flon, tlat, tlon))
+            }
+            raw to null
+        } catch (e: Exception) {
+            null to ("Bus/train/tram indisponibles " +
+                "( ${(e.message ?: e.javaClass.simpleName).take(120)} ).\n\n" +
+                piedMessage(flat, flon, tlat, tlon))
+        }
     }
 }

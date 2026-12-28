@@ -13,7 +13,11 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.aurel.sejours.databinding.ActivityMapPickerBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
@@ -144,24 +148,27 @@ class MapPickerActivity : AppCompatActivity() {
         binding.resultsBox.removeAllViews()
         binding.resultsBox.visibility = View.VISIBLE
         binding.resultsBox.addView(ligneResultat("Recherche…", null))
-        Thread {
-            val res = try {
-                rechercherNominatim(q)
-            } catch (e: Exception) {
-                DebugLog.e("NOMINATIM", "échec recherche « $q »", e)
-                emptyList()
+        // Nominatim en IO (coroutine annulée à la destruction de l'activité
+        // via lifecycleScope), puis affichage des résultats sur le fil
+        // principal.
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                try {
+                    rechercherNominatim(q)
+                } catch (e: Exception) {
+                    DebugLog.e("NOMINATIM", "échec recherche « $q »", e)
+                    emptyList()
+                }
             }
             DebugLog.i("NOMINATIM", "recherche « $q » → " +
                 (if (res.size == 1) "1 résultat" else "${res.size} résultats"))
-            runOnUiThread {
-                binding.resultsBox.removeAllViews()
-                if (res.isEmpty()) {
-                    binding.resultsBox.addView(ligneResultat("Aucun résultat", null))
-                } else {
-                    for (r in res) binding.resultsBox.addView(ligneResultat(r.label) { choisirPOI(r) })
-                }
+            binding.resultsBox.removeAllViews()
+            if (res.isEmpty()) {
+                binding.resultsBox.addView(ligneResultat("Aucun résultat", null))
+            } else {
+                for (r in res) binding.resultsBox.addView(ligneResultat(r.label) { choisirPOI(r) })
             }
-        }.start()
+        }
     }
 
     private fun rechercherNominatim(q: String): List<ResultatPOI> {

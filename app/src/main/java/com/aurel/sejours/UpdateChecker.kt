@@ -4,12 +4,15 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -21,17 +24,24 @@ import java.net.URL
 object UpdateChecker {
 
     private const val REPO = "tonyhugues-lab/mes-sejours"
-    private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * Scope dédié : [UpdateChecker] est un objet process, sans activité à
+     * surveiller — ni lifecycleScope, ni GlobalScope. Comportement d'origine
+     * conservé : vérification et téléchargement se poursuivent même si
+     * l'activité appelante est détruite en cours de route.
+     */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     fun verifier(activity: Activity) {
-        Thread {
-            val maj = verifierSurGithub()
-            main.post {
-                if (maj == null) return@post
-                val (num, url, nom) = maj
-                if (num > codeActuel(activity)) proposerMaj(activity, num, url, nom)
-            }
-        }.start()
+        scope.launch {
+            // Requête GitHub en IO ; la suite (dialogue) revient sur le fil
+            // principal (scope).
+            val maj = withContext(Dispatchers.IO) { verifierSurGithub() }
+            if (maj == null) return@launch
+            val (num, url, nom) = maj
+            if (num > codeActuel(activity)) proposerMaj(activity, num, url, nom)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -90,31 +100,33 @@ object UpdateChecker {
             .setCancelable(false)
             .create()
         dlg.show()
-        Thread {
-            val ok = try {
-                val dir = File(activity.cacheDir, "update").apply { mkdirs() }
-                val f = File(dir, "sejours-v$num.apk")
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.connectTimeout = 15000
-                c.readTimeout = 60000
-                c.instanceFollowRedirects = true
-                c.inputStream.use { input ->
-                    f.outputStream().use { output -> input.copyTo(output) }
-                }
-                f
-            } catch (e: Exception) {
-                DebugLog.e("MAJ", "téléchargement échoué", e)
-                null
-            }
-            main.post {
-                if (dlg.isShowing) dlg.dismiss()
-                if (ok == null) {
-                    toast(activity, "Téléchargement impossible")
-                } else {
-                    installer(activity, ok)
+        // Téléchargement de l'APK en IO ; la suite (dialogue/installation)
+        // revient sur le fil principal (scope).
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val dir = File(activity.cacheDir, "update").apply { mkdirs() }
+                    val f = File(dir, "sejours-v$num.apk")
+                    val c = URL(url).openConnection() as HttpURLConnection
+                    c.connectTimeout = 15000
+                    c.readTimeout = 60000
+                    c.instanceFollowRedirects = true
+                    c.inputStream.use { input ->
+                        f.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    f
+                } catch (e: Exception) {
+                    DebugLog.e("MAJ", "téléchargement échoué", e)
+                    null
                 }
             }
-        }.start()
+            if (dlg.isShowing) dlg.dismiss()
+            if (ok == null) {
+                toast(activity, "Téléchargement impossible")
+            } else {
+                installer(activity, ok)
+            }
+        }
     }
 
     private fun installer(activity: Activity, apk: File) {

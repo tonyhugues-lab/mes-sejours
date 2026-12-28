@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -24,6 +25,9 @@ import com.aurel.sejours.databinding.ItemJourneeBinding
 import com.aurel.sejours.util.Dates
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.tabs.TabLayout
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class SejourActivity : AppCompatActivity() {
@@ -240,38 +244,41 @@ class SejourActivity : AppCompatActivity() {
             }
         }
         if (taches.isEmpty()) return
-        Thread {
-            val problemes = ArrayList<String>()
-            for ((date, label, t) in taches) {
-                val de = t.getJSONArray(0)
-                val arr = t.getJSONArray(1)
-                val heure = t.getString(2)
-                val v = try {
-                    Trajets.verifierPlan(de.getDouble(0), de.getDouble(1), arr.getDouble(0), arr.getDouble(1), date, heure)
-                } catch (e: Exception) {
-                    continue
-                }
-                when {
-                    v.window || v.itineraries < 0 -> Unit // non vérifiable : on n'alarme pas
-                    v.itineraries == 0 -> problemes.add(
-                        "· ${Dates.court(date)} — $label : aucune ligne ne dessert ce trajet (zone non couverte)."
-                    )
-                    else -> {
-                        val m1 = Trajets.hhmmToMin(heure)
-                        val m2 = Trajets.hhmmToMin(v.firstDepart?.take(5))
-                        if (m1 != null && m2 != null && Math.abs(m1 - m2) > 15) {
-                            problemes.add(
-                                "· ${Dates.court(date)} — $label : horaires différents " +
-                                    "(enregistré $heure, proposé ${v.firstDepart})."
-                            )
+        // Contrôle MOTIS en IO (coroutine annulée à la destruction de
+        // l'activité via lifecycleScope), puis alerte sur le fil principal.
+        lifecycleScope.launch {
+            val problemes = withContext(Dispatchers.IO) {
+                val problemes = ArrayList<String>()
+                for ((date, label, t) in taches) {
+                    val de = t.getJSONArray(0)
+                    val arr = t.getJSONArray(1)
+                    val heure = t.getString(2)
+                    val v = try {
+                        Trajets.verifierPlan(de.getDouble(0), de.getDouble(1), arr.getDouble(0), arr.getDouble(1), date, heure)
+                    } catch (e: Exception) {
+                        continue
+                    }
+                    when {
+                        v.window || v.itineraries < 0 -> Unit // non vérifiable : on n'alarme pas
+                        v.itineraries == 0 -> problemes.add(
+                            "· ${Dates.court(date)} — $label : aucune ligne ne dessert ce trajet (zone non couverte)."
+                        )
+                        else -> {
+                            val m1 = Trajets.hhmmToMin(heure)
+                            val m2 = Trajets.hhmmToMin(v.firstDepart?.take(5))
+                            if (m1 != null && m2 != null && Math.abs(m1 - m2) > 15) {
+                                problemes.add(
+                                    "· ${Dates.court(date)} — $label : horaires différents " +
+                                        "(enregistré $heure, proposé ${v.firstDepart})."
+                                )
+                            }
                         }
                     }
                 }
+                problemes
             }
-            runOnUiThread {
-                if (problemes.isNotEmpty()) dialogProblemesTrajets(problemes)
-            }
-        }.start()
+            if (problemes.isNotEmpty()) dialogProblemesTrajets(problemes)
+        }
     }
 
     private fun dialogProblemesTrajets(problemes: List<String>) {

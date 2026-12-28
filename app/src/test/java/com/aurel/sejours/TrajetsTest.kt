@@ -7,8 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * Tests unitaires de [Trajets] : polylines, parsing MOTIS, horaires et replis
@@ -222,63 +220,66 @@ class TrajetsTest {
     @Test
     fun piedMessageAvecOsrm() {
         fauxHttp()
-        val latch = CountDownLatch(1)
-        var msg: String? = null
-        Trajets.pied(45.9, 6.1, 45.93, 6.15) { msg = it; latch.countDown() }
-        assertTrue(latch.await(10, TimeUnit.SECONDS))
-        assertNotNull(msg)
-        assertTrue(msg!!.startsWith("🚶 À pied : ≈ 20 min"))
-        assertTrue(msg!!.contains("1.0 km"))
+        // Version synchrone : appel direct avec le faux HTTP, plus de latch.
+        val msg = Trajets.piedMessage(45.9, 6.1, 45.93, 6.15)
+        assertTrue(msg.startsWith("🚶 À pied : ≈ 20 min"))
+        assertTrue(msg.contains("1.0 km"))
     }
 
     @Test
     fun piedIndisponibleSiOsrmHorsService() {
         Trajets.httpGet = { throw IOException("503") }
-        val latch = CountDownLatch(1)
-        var msg: String? = null
-        Trajets.pied(45.9, 6.1, 45.93, 6.15) { msg = it; latch.countDown() }
-        assertTrue(latch.await(10, TimeUnit.SECONDS))
-        assertTrue(msg!!.contains("calcul indisponible"))
+        val msg = Trajets.piedMessage(45.9, 6.1, 45.93, 6.15)
+        assertTrue(msg.contains("calcul indisponible"))
     }
 
     // ------------------------------------------------------------- repli zone non couverte
 
     @Test
-    fun planTransportsZoneNonCouverteProposePiedEtHybrides() {
+    fun planTransportsSyncZoneCouverte() {
+        fauxHttp() // MOTIS trouve directement un itinéraire.
+        val (raw, fallback) = Trajets.planTransportsSync(
+            45.9, 6.1, 45.93, 6.15, "2026-12-28", "10:00", null
+        )
+        assertNotNull("itinéraire attendu", raw)
+        assertEquals(null, fallback)
+        val itins = Trajets.parseItineraires(raw!!)
+        assertEquals(1, itins.size)
+        assertEquals(2, itins[0].legs.size)
+    }
+
+    @Test
+    fun planTransportsSyncZoneNonCouverteProposePiedEtHybrides() {
         // Destination exacte : MOTIS ne trouve rien (zone non couverte).
         // Points sondés de l'anneau : un itinéraire existe (arrêt desservi).
         fauxHttp(motis = { url ->
             if (url.contains("toPlace=45.93,6.15")) """{"itineraries":[]}""" else itinHybride
         })
-        val latch = CountDownLatch(1)
-        var raw: String? = null
-        var fallback: String? = null
-        Trajets.planTransports(45.9, 6.1, 45.93, 6.15, "2026-12-28", "10:00", null) { r, f ->
-            raw = r
-            fallback = f
-            latch.countDown()
-        }
-        assertTrue("planTransports sans réponse en 20 s", latch.await(20, TimeUnit.SECONDS))
+        val (raw, fallback) = Trajets.planTransportsSync(
+            45.9, 6.1, 45.93, 6.15, "2026-12-28", "10:00", null
+        )
         assertNotNull("aucun itinéraire renvoyé", raw)
+        assertEquals(null, fallback)
         val itins = Trajets.parseItineraires(raw!!)
         assertTrue("attendu pied + au moins un hybride, eu ${itins.size}", itins.size >= 2)
         assertEquals("WALK", itins[0].legs[0].mode)
-        assertEquals(null, fallback)
     }
 
     @Test
-    fun planTransportsItinéraireDirecteSansRepli() {
-        fauxHttp() // MOTIS trouve directement un itinéraire.
-        val latch = CountDownLatch(1)
-        var raw: String? = null
-        Trajets.planTransports(45.9, 6.1, 45.93, 6.15, "2026-12-28", "10:00", null) { r, _ ->
-            raw = r
-            latch.countDown()
-        }
-        assertTrue(latch.await(20, TimeUnit.SECONDS))
-        val itins = Trajets.parseItineraires(raw ?: "")
-        assertEquals(1, itins.size)
-        assertEquals(2, itins[0].legs.size)
+    fun planTransportsSyncZoneNonCouverteSansProposition() {
+        // MOTIS ne trouve rien partout et OSRM est hors service : aucun
+        // itinéraire possible, message de repli (estimation à pied incluse).
+        fauxHttp(
+            motis = { """{"itineraries":[]}""" },
+            osrm = { throw IOException("503") }
+        )
+        val (raw, fallback) = Trajets.planTransportsSync(
+            45.9, 6.1, 45.93, 6.15, "2026-12-28", "10:00", null
+        )
+        assertEquals(null, raw)
+        assertNotNull("un message de repli attendu", fallback)
+        assertTrue(fallback!!.contains("zone non couverte"))
+        assertTrue(fallback.contains("À pied"))
     }
 
     // ------------------------------------------------------------- géométries

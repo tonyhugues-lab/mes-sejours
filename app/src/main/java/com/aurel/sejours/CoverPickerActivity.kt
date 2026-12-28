@@ -8,11 +8,15 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.aurel.sejours.databinding.ActivityCoverPickerBinding
 import com.aurel.sejours.databinding.ItemCoverPickerBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -85,24 +89,24 @@ class CoverPickerActivity : AppCompatActivity() {
         loading = true
         binding.pbLoad.visibility = View.VISIBLE
         val p = page + 1
-        Thread {
-            val list = fetchUrls(q, p)
-            runOnUiThread {
-                loading = false
-                binding.pbLoad.visibility = View.GONE
-                if (list.isNullOrEmpty()) {
-                    endReached = true
-                    binding.tvEmpty.visibility =
-                        if (urls.isEmpty()) View.VISIBLE else View.GONE
-                } else {
-                    endReached = false
-                    page = p
-                    val debut = urls.size
-                    urls.addAll(list)
-                    adapter.notifyItemRangeInserted(debut, list.size)
-                }
+        // Recherche Openverse en IO (coroutine annulée à la destruction de
+        // l'activité via lifecycleScope), puis mise à jour de la liste.
+        lifecycleScope.launch {
+            val list = withContext(Dispatchers.IO) { fetchUrls(q, p) }
+            loading = false
+            binding.pbLoad.visibility = View.GONE
+            if (list.isNullOrEmpty()) {
+                endReached = true
+                binding.tvEmpty.visibility =
+                    if (urls.isEmpty()) View.VISIBLE else View.GONE
+            } else {
+                endReached = false
+                page = p
+                val debut = urls.size
+                urls.addAll(list)
+                adapter.notifyItemRangeInserted(debut, list.size)
             }
-        }.start()
+        }
     }
 
     private fun fetchUrls(q: String, p: Int): List<String>? {
@@ -143,35 +147,38 @@ class CoverPickerActivity : AppCompatActivity() {
                     .setCancelable(false)
                     .create()
                 dlg.show()
-                Thread {
-                    val ok = try {
-                        val c = URL(url).openConnection() as HttpURLConnection
-                        c.connectTimeout = 15000
-                        c.readTimeout = 30000
-                        c.instanceFollowRedirects = true
-                        val dir = java.io.File(filesDir, "couvertures").apply { mkdirs() }
-                        val f = java.io.File(dir, coverName)
-                        c.inputStream.use { input ->
-                            f.outputStream().use { output -> input.copyTo(output) }
-                        }
-                        f.absolutePath
-                    } catch (e: Exception) {
-                        DebugLog.e("COVERS", "téléchargement échoué", e)
-                        null
-                    }
-                    runOnUiThread {
-                        if (dlg.isShowing) dlg.dismiss()
-                        if (ok == null) {
-                            toast("Téléchargement impossible")
-                        } else {
-                            setResult(
-                                RESULT_OK,
-                                Intent().putExtra(EXTRA_RESULT_PATH, ok)
-                            )
-                            finish()
+                // Téléchargement en IO (coroutine annulée à la destruction de
+                // l'activité via lifecycleScope), puis résultat sur le fil
+                // principal.
+                lifecycleScope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        try {
+                            val c = URL(url).openConnection() as HttpURLConnection
+                            c.connectTimeout = 15000
+                            c.readTimeout = 30000
+                            c.instanceFollowRedirects = true
+                            val dir = java.io.File(filesDir, "couvertures").apply { mkdirs() }
+                            val f = java.io.File(dir, coverName)
+                            c.inputStream.use { input ->
+                                f.outputStream().use { output -> input.copyTo(output) }
+                            }
+                            f.absolutePath
+                        } catch (e: Exception) {
+                            DebugLog.e("COVERS", "téléchargement échoué", e)
+                            null
                         }
                     }
-                }.start()
+                    if (dlg.isShowing) dlg.dismiss()
+                    if (ok == null) {
+                        toast("Téléchargement impossible")
+                    } else {
+                        setResult(
+                            RESULT_OK,
+                            Intent().putExtra(EXTRA_RESULT_PATH, ok)
+                        )
+                        finish()
+                    }
+                }
             }
             .setNegativeButton("Annuler", null)
             .show()
@@ -199,22 +206,25 @@ class CoverPickerActivity : AppCompatActivity() {
                 return
             }
             img.setImageDrawable(null)
-            Thread {
-                val bmp = try {
-                    val c = URL(url).openConnection() as HttpURLConnection
-                    c.connectTimeout = 15000
-                    c.readTimeout = 20000
-                    c.instanceFollowRedirects = true
-                    val opts = BitmapFactory.Options().apply { inSampleSize = 3 }
-                    c.inputStream.use { BitmapFactory.decodeStream(it, null, opts) }
-                } catch (e: Exception) {
-                    null
+            // Décodeur d'image en IO (coroutine annulée à la destruction de
+            // l'activité) ; le tag évite d'afficher une image obsolète si la
+            // ligne a été recyclée entre-temps.
+            lifecycleScope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    try {
+                        val c = URL(url).openConnection() as HttpURLConnection
+                        c.connectTimeout = 15000
+                        c.readTimeout = 20000
+                        c.instanceFollowRedirects = true
+                        val opts = BitmapFactory.Options().apply { inSampleSize = 3 }
+                        c.inputStream.use { BitmapFactory.decodeStream(it, null, opts) }
+                    } catch (e: Exception) {
+                        null
+                    }
                 }
                 bmps[url] = bmp
-                runOnUiThread {
-                    if (img.tag == url && bmp != null) img.setImageBitmap(bmp)
-                }
-            }.start()
+                if (img.tag == url && bmp != null) img.setImageBitmap(bmp)
+            }
             holder.b.root.setOnClickListener { choisir(url) }
         }
     }
