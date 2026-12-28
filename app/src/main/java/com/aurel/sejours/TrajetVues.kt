@@ -15,6 +15,8 @@ import org.json.JSONObject
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
+import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 
@@ -354,6 +356,84 @@ object MiniCarte {
                 if (margeHaut > 0) topMargin = margeHaut
             }
         }
+
+    /** Comportement des cartes vis-à-vis de la bulle d'info : un clic sur un
+     *  marqueur ouvre sa bulle ([ouvrirBulle]) ; un clic sur la carte vide (ou
+     *  un déplacement de la caméra) la masque. L'overlay ne reçoit que les taps
+     *  hors marqueur : pas de course entre ouvrir et fermer. */
+    private val bulles = HashMap<Int, android.widget.TextView>()
+
+    fun bulleSurClicVide(map: MapView) {
+        val cle = System.identityHashCode(map)
+        map.overlays.add(MapEventsOverlay(object : MapEventsReceiver {
+            override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
+                masquerBulle(map, cle)
+                return false
+            }
+
+            override fun longPressHelper(p: GeoPoint?): Boolean {
+                masquerBulle(map, cle)
+                return false
+            }
+        }))
+        // La caméra a bougé : la bulle ne reste pas accrochée à un ancien point.
+        map.addMapListener(object : org.osmdroid.events.MapListener {
+            override fun onScroll(event: org.osmdroid.events.ScrollEvent): Boolean {
+                masquerBulle(map, cle)
+                return false
+            }
+
+            override fun onZoom(event: org.osmdroid.events.ZoomEvent): Boolean {
+                masquerBulle(map, cle)
+                return false
+            }
+        })
+    }
+
+    private fun masquerBulle(map: MapView, cle: Int) {
+        bulles.remove(cle)?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+    }
+
+    /** Ouvre la bulle d'un marqueur : titre + snippet dans une bulle blanche
+     *  posée au-dessus du point (contrôle total, contrairement à l'InfoWindow
+     *  osmdroid dont l'ouverture/fermeture était capricieuse). */
+    fun ouvrirBulle(map: MapView, marker: Marker) {
+        val cle = System.identityHashCode(map)
+        masquerBulle(map, cle)
+        val titre = marker.title.orEmpty()
+        val texte = marker.snippet.orEmpty()
+        if (titre.isEmpty() && texte.isEmpty()) return
+        val parent = map.parent as? android.widget.FrameLayout ?: return
+        val d = map.context.resources.displayMetrics.density
+        val tv = android.widget.TextView(map.context).apply {
+            text = if (texte.isEmpty()) titre else "$titre\n$texte"
+            setTextColor(Color.DKGRAY)
+            setBackgroundColor(Color.WHITE)
+            setPadding((10 * d).toInt(), (8 * d).toInt(), (10 * d).toInt(), (8 * d).toInt())
+            textSize = 14f
+            maxWidth = (240 * d).toInt()
+            elevation = 4 * d
+        }
+        val lpWrap = android.widget.FrameLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        parent.addView(tv, lpWrap)
+        bulles[cle] = tv
+        tv.post {
+            val p = android.graphics.Point()
+            map.projection.toPixels(marker.position, p)
+            val r = (20 * d).toInt() // rayon du marqueur : la bulle passe au-dessus
+            val x = (p.x - tv.width / 2).coerceIn(0, (parent.width - tv.width).coerceAtLeast(0))
+            val y = (p.y - tv.height - r).coerceAtLeast(0)
+            val lp = android.widget.FrameLayout.LayoutParams(
+                tv.width, android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.leftMargin = x
+            lp.topMargin = y
+            tv.layoutParams = lp
+        }
+    }
 
     /** Mini-carte encaissée dans son enveloppe : (conteneur à placer, carte). */
     fun nouvelle(

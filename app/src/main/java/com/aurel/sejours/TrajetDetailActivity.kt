@@ -47,6 +47,7 @@ class TrajetDetailActivity : AppCompatActivity() {
         supportActionBar?.title = "Détail du trajet"
 
         OfflineCarte.brancher(this, binding.map)
+        MiniCarte.bulleSurClicVide(binding.map)
         binding.map.setMultiTouchControls(true) // zoom au pincement
         binding.map.setBuiltInZoomControls(false) // boutons personnalisés
         MiniCarte.envelopper(binding.map, surPleinEcran = { basculerPleinEcran() })

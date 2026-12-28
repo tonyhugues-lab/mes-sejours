@@ -116,6 +116,7 @@ class JourneeActivity : AppCompatActivity() {
         })
 
         OfflineCarte.brancher(this, binding.map)
+        MiniCarte.bulleSurClicVide(binding.map)
         binding.map.setMultiTouchControls(true)
         binding.map.setBuiltInZoomControls(false) // boutons +/- personnalisés ci-dessous
         carte = CarteJournee(binding.map, db, sejourId, ::estTrajet)
