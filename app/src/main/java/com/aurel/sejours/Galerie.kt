@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Collections
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -25,6 +26,23 @@ data class PhotoGalerie(val uri: String, val lat: Double, val lon: Double, val n
 object Galerie {
 
     private const val TAG = "Galerie"
+
+    /** Cache EXIF de la session : URI → GPS (null = EXIF sans GPS). */
+    private const val CACHE_MAX = 500
+
+    /**
+     * Cache LRU : au-delà de [CACHE_MAX] entrées, la moins récemment utilisée est
+     * évacuée. En mémoire uniquement (disparaît avec le processus), jamais sur disque :
+     * 500 entrées ≈ 150 Ko au pire. Les « pas de GPS » sont mis en cache aussi
+     * (évite de relire l'EXIF à chaque passe) mais seulement quand la permission
+     * de localisation est accordée, pour ne pas empoisonner le cache d'un null
+     * qui deviendrait lisible après accord.
+     */
+    private val cacheExif: MutableMap<String, DoubleArray?> =
+        Collections.synchronizedMap(object : LinkedHashMap<String, DoubleArray?>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DoubleArray?>): Boolean =
+                size > CACHE_MAX
+        })
 
     /** Rayon (m) autour d'une étape pour qu'une photo soit considérée comme correspondante. */
     const val RAYON_M = 1000.0
@@ -116,24 +134,42 @@ object Galerie {
             DebugLog.i(TAG, "$nom : ACCESS_MEDIA_LOCATION non accordée → GPS EXIF masqué par Android")
             return null
         }
-        return try {
+        val cle = uri.toString()
+        synchronized(cacheExif) {
+            if (cacheExif.containsKey(cle)) {
+                val memoire = cacheExif[cle]
+                DebugLog.i(
+                    TAG,
+                    "$nom : GPS EXIF " +
+                        (if (memoire == null) "absent (cache)" else "depuis le cache ${memoire[0]},${memoire[1]}")
+                )
+                return memoire
+            }
+        }
+        var gps: DoubleArray? = null
+        var complet = false
+        try {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 val exif = ExifInterface(input)
                 val out = FloatArray(2)
-                if (exif.getLatLong(out)) {
-                    doubleArrayOf(out[0].toDouble(), out[1].toDouble())
+                val ok = exif.getLatLong(out)
+                complet = true
+                if (ok) {
+                    gps = doubleArrayOf(out[0].toDouble(), out[1].toDouble())
                 } else {
                     DebugLog.i(TAG, "$nom : EXIF sans coordonnée GPS")
-                    null
                 }
-            } ?: run {
-                DebugLog.i(TAG, "$nom : flux de la photo illisible (openInputStream nul)")
-                null
-            }
+            } ?: DebugLog.i(TAG, "$nom : flux de la photo illisible (openInputStream nul)")
         } catch (e: Exception) {
             DebugLog.e(TAG, "$nom : lecture EXIF impossible", e)
-            null
         }
+        // On ne met en cache qu'une lecture EXIF complète : pas les erreurs d'ouverture.
+        if (complet) memorise(cle, gps)
+        return gps
+    }
+
+    private fun memorise(cle: String, gps: DoubleArray?) {
+        synchronized(cacheExif) { cacheExif[cle] = gps }
     }
 
     /** [debut, fin] en millisecondes (epoch) pour une date yyyy-MM-dd locale. */
