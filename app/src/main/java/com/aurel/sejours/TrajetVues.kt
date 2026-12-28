@@ -301,6 +301,7 @@ object MiniCarte {
         val racine = android.widget.FrameLayout(context)
         val map = MapView(context)
         OfflineCarte.brancher(context, map)
+        bulleSurClicVide(map)
         map.setBuiltInZoomControls(false)
         map.setMultiTouchControls(true)
         map.controller.setCenter(GeoPoint(46.6, 2.4))
@@ -367,6 +368,24 @@ object MiniCarte {
         val cle = System.identityHashCode(map)
         map.overlays.add(MapEventsOverlay(object : MapEventsReceiver {
             override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
+                // Test de proximité maison : le hit-test osmdroid ne déclenchait
+                // pas le listener des marqueurs sur certaines cartes.
+                if (p != null) {
+                    val d = map.context.resources.displayMetrics.density
+                    val tap = android.graphics.Point()
+                    map.projection.toPixels(p, tap)
+                    for (ov in map.overlays) {
+                        val m = ov as? Marker ?: continue
+                        val mp = android.graphics.Point()
+                        map.projection.toPixels(m.position, mp)
+                        val dx = (mp.x - tap.x).toDouble()
+                        val dy = (mp.y - tap.y).toDouble()
+                        if (Math.hypot(dx, dy) < 44 * d) {
+                            ouvrirBulle(map, m)
+                            return true
+                        }
+                    }
+                }
                 masquerBulle(map, cle)
                 return false
             }
@@ -394,6 +413,18 @@ object MiniCarte {
         bulles.remove(cle)?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
     }
 
+    /** Marqueur avec bulle d'info : titre affiché au clic (tap consommé,
+     *  masquage au clic carte vide géré par [bulleSurClicVide]). Sans titre,
+     *  le clic ouvert la bulle osmdroid vide — jamais. */
+    fun avecBulle(map: MapView, m: Marker, titre: String): Marker {
+        m.title = titre
+        m.setOnMarkerClickListener { marker, _ ->
+            ouvrirBulle(map, marker)
+            true
+        }
+        return m
+    }
+
     /** Ouvre la bulle d'un marqueur : titre + snippet dans une bulle blanche
      *  posée au-dessus du point (contrôle total, contrairement à l'InfoWindow
      *  osmdroid dont l'ouverture/fermeture était capricieuse). */
@@ -403,6 +434,8 @@ object MiniCarte {
         val titre = marker.title.orEmpty()
         val texte = marker.snippet.orEmpty()
         if (titre.isEmpty() && texte.isEmpty()) return
+        // La bulle vit dans le parent de la carte (FrameLayout), au-dessus du
+        // canvas : positionnée par marges après mesure.
         val parent = map.parent as? android.widget.FrameLayout ?: return
         val d = map.context.resources.displayMetrics.density
         val tv = android.widget.TextView(map.context).apply {
@@ -414,11 +447,13 @@ object MiniCarte {
             maxWidth = (240 * d).toInt()
             elevation = 4 * d
         }
-        val lpWrap = android.widget.FrameLayout.LayoutParams(
-            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        parent.addView(
+            tv,
+            android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         )
-        parent.addView(tv, lpWrap)
         bulles[cle] = tv
         tv.post {
             val p = android.graphics.Point()
@@ -441,6 +476,7 @@ object MiniCarte {
     ): Pair<android.widget.FrameLayout, MapView> {
         val m = MapView(context)
         OfflineCarte.brancher(context, m)
+        bulleSurClicVide(m)
         m.setBuiltInZoomControls(false) // boutons personnalisés ci-dessous
         // Zoom au pincement même quand la carte est dans un défilement.
         m.setMultiTouchControls(true)

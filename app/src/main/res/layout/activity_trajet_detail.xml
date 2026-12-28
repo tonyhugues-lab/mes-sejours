@@ -31,9 +31,15 @@
             android:padding="16dp" />
     </ScrollView>
 
-    <!-- La carte reste visible en bas : le billet défile au-dessus. -->
-    <org.osmdroid.views.MapView
-        android:id="@+id/map"
+    <!-- La carte reste visible en bas : le billet défile au-dessus.
+         Enveloppe FrameLayout : support de la bulle d'info posée au-dessus du point. -->
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="320dp" />
+        android:layout_height="320dp">
+
+        <org.osmdroid.views.MapView
+            android:id="@+id/map"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </FrameLayout>
 </LinearLayout>

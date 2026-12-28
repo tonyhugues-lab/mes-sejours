@@ -152,6 +152,14 @@ class TrajetPickerActivity : AppCompatActivity() {
     /** Le libellé du point commence par l'emoji hôtel. */
     private fun estHotelLabel(label: String?) = label?.trim()?.startsWith("🏨") == true
 
+    /** Nom du point sans préfixe (emoji hôtel ni « 3. ») : contenu des bulles. */
+    private fun nomPoint(label: String?): String =
+        label?.trim()
+            ?.replaceFirst(Regex("^\\p{So}+\\s*"), "")
+            ?.replaceFirst(Regex("^\\d+\\.\\s*"), "")
+            ?.trim()
+            .orEmpty()
+
     private fun note(t: String, size: Float): TextView = TextView(this).apply {
         text = t
         textSize = size
@@ -188,6 +196,23 @@ class TrajetPickerActivity : AppCompatActivity() {
         val hotelFrom = estHotelLabel(fromLabel)
         val numTo = numLabel(toLabel)
         val hotelTo = estHotelLabel(toLabel)
+
+        fun bullesExtremites(
+            carte: org.osmdroid.views.MapView, g: GeoPoint, num: Int?, hotel: Boolean,
+            titre: String
+        ) {
+            carte.overlays.addAll(
+                MiniCarte.marqueursExtremite(carte, g, num, hotel).map {
+                    MiniCarte.avecBulle(carte, it, titre)
+                }
+            )
+        }
+
+        // Titre des bulles : le nom du point lui-même.
+        val titreFrom = nomPoint(fromLabel)
+            .ifEmpty { if (hotelFrom) "Hôtel" else "Étape n°${numFrom ?: 1}" }
+        val titreTo = nomPoint(toLabel)
+            .ifEmpty { if (hotelTo) "Hôtel" else "Étape n°${numTo ?: 1}" }
         val holder = com.google.android.material.card.MaterialCardView(this).apply {
             radius = dp(12).toFloat()
             cardElevation = 0f
@@ -202,8 +227,8 @@ class TrajetPickerActivity : AppCompatActivity() {
         val (cadreCarte, map) = MiniCarte.nouvelle(this, 170, surPleinEcran = {
             MiniCarte.pleinEcran(this, "Itinéraire n°${k + 1}") { m ->
                 MiniCarte.tracer(m, geo)
-                m.overlays.addAll(MiniCarte.marqueursExtremite(m, de, numFrom, hotelFrom))
-                m.overlays.addAll(MiniCarte.marqueursExtremite(m, arr, numTo, hotelTo))
+                bullesExtremites(m, de, numFrom, hotelFrom, titreFrom)
+                bullesExtremites(m, arr, numTo, hotelTo, titreTo)
                 if (geo.size >= 2) MiniCarte.zoomApresMesure(m, geo)
                 else MiniCarte.centreApresMesure(m, de)
             }
@@ -212,8 +237,8 @@ class TrajetPickerActivity : AppCompatActivity() {
         block.addView(holder)
         maps.add(map)
         MiniCarte.tracer(map, geo)
-        map.overlays.addAll(MiniCarte.marqueursExtremite(map, de, numFrom, hotelFrom))
-        map.overlays.addAll(MiniCarte.marqueursExtremite(map, arr, numTo, hotelTo))
+        bullesExtremites(map, de, numFrom, hotelFrom, titreFrom)
+        bullesExtremites(map, arr, numTo, hotelTo, titreTo)
         if (geo.size >= 2) MiniCarte.zoomApresMesure(map, geo)
         else MiniCarte.centreApresMesure(map, de)
 

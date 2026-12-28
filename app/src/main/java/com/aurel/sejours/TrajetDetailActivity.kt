@@ -117,6 +117,19 @@ class TrajetDetailActivity : AppCompatActivity() {
         fun estHotel(g: GeoPoint) =
             hotel != null && proche(g, GeoPoint(hotel.lat!!, hotel.lon!!))
 
+        /** Ajoute les marqueurs d'une extrémité avec leur bulle d'info. */
+        fun ajouterExtremites(g: GeoPoint, numDefaut: Int? = null) {
+            val num = numeroEtape(g) ?: numDefaut
+            val h = estHotel(g)
+            map.overlays.addAll(
+                MiniCarte.marqueursExtremite(map, g, num, h).map {
+                    MiniCarte.avecBulle(
+                        map, it, if (h) "Hôtel" else "Étape n°${num ?: 1}"
+                    )
+                }
+            )
+        }
+
         // Nouveau format : géométries par leg → tracé par mode + numéros.
         val jl = j?.optJSONArray("legs")
         val jlg = j?.optJSONArray("legsGeo")
@@ -154,24 +167,18 @@ class TrajetDetailActivity : AppCompatActivity() {
                 val p = ptsLegs[i].firstOrNull() ?: continue
                 if (debut != null && proche(p, debut)) continue
                 if (fin != null && proche(p, fin)) continue
-                marqueurs.add(MiniCarte.pastilleNumero(map, p, i + 1))
+                marqueurs.add(
+                    MiniCarte.avecBulle(
+                        map, MiniCarte.pastilleNumero(map, p, i + 1), "Étape n°${i + 1}"
+                    )
+                )
             }
             map.overlays.addAll(marqueurs) // au-dessus des polylignes
 
             // Départ : icône correspondant à la carte journée (hôtel, numéro d'étape).
-            debut?.let { d ->
-                map.overlays.addAll(
-                    MiniCarte.marqueursExtremite(map, d, numeroEtape(d), estHotel(d))
-                )
-            }
+            debut?.let { d -> ajouterExtremites(d) }
             // Arrivée : numéro d'étape (ou dernier leg) + icône hôtel le cas échéant.
-            fin?.let { f ->
-                map.overlays.addAll(
-                    MiniCarte.marqueursExtremite(
-                        map, f, numeroEtape(f) ?: jl.length(), estHotel(f)
-                    )
-                )
-            }
+            fin?.let { f -> ajouterExtremites(f, jl.length()) }
             if (all.size >= 2) MiniCarte.zoomApresMesure(map, all)
             return
         }
@@ -224,23 +231,11 @@ class TrajetDetailActivity : AppCompatActivity() {
 
         if (geo != null && geo!!.size >= 2) {
             MiniCarte.tracer(map, geo!!)
-            de?.let { g ->
-                map.overlays.addAll(
-                    MiniCarte.marqueursExtremite(map, g, numeroEtape(g), estHotel(g))
-                )
-            }
-            arr?.let { g ->
-                if (de == null || !proche(g, de!!)) {
-                    map.overlays.addAll(
-                        MiniCarte.marqueursExtremite(map, g, numeroEtape(g), estHotel(g))
-                    )
-                }
-            }
+            de?.let { g -> ajouterExtremites(g) }
+            arr?.let { g -> if (de == null || !proche(g, de!!)) ajouterExtremites(g) }
             MiniCarte.zoomApresMesure(map, geo!!)
         } else if (de != null) {
-            map.overlays.addAll(
-                MiniCarte.marqueursExtremite(map, de!!, numeroEtape(de!!), estHotel(de!!))
-            )
+            ajouterExtremites(de!!)
             MiniCarte.centreApresMesure(map, de!!)
         }
     }
