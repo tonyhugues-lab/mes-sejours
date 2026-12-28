@@ -198,7 +198,7 @@ object OfflineCarte {
                 if (archive != null) {
                     archive.init(f) // ouvre la base mbtiles en lecture seule
                     val reg = RegisterAct(act)
-                    val online = FondsCarte.source(context)
+                    val online = SourcesCartes.sourceTuiles()
                     val chain = MapTileProviderArray(
                         online, reg,
                         arrayOf(
@@ -213,6 +213,6 @@ object OfflineCarte {
                 DebugLog.e("OfflineCarte", "branchement : $e")
             }
         }
-        map.setTileSource(FondsCarte.source(context))
+        map.setTileSource(SourcesCartes.sourceTuiles())
     }
 }

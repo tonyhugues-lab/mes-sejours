@@ -1,10 +1,12 @@
 package com.aurel.sejours
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -233,11 +235,52 @@ object BilletViews {
 /** Mini-carte osmdroid : tracé + pastilles + zoom après mesure. */
 object MiniCarte {
 
+    /** Boutons +/- ronds personnalisés en bas à droite d'une carte osmdroid. */
+    object BoutonsZoom {
+
+        fun ajouter(map: MapView, tailleDp: Float = 40f, margeDp: Float = 12f) {
+            val ctx = map.context
+            fun px(v: Float) = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
+            val pile = LinearLayout(ctx)
+            pile.orientation = LinearLayout.VERTICAL
+            val m = px(margeDp)
+            pile.layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.END
+                setMargins(m, m, m, m)
+            }
+            val tvPlus = bouton(ctx, "＋", px(tailleDp), 0)
+            val tvMoins = bouton(ctx, "－", px(tailleDp), px(6f))
+            tvPlus.setOnClickListener { map.controller.zoomIn() }
+            tvMoins.setOnClickListener { map.controller.zoomOut() }
+            pile.addView(tvPlus)
+            pile.addView(tvMoins)
+            map.addView(pile)
+        }
+
+        private fun bouton(ctx: Context, texte: String, taille: Int, margeHaut: Int): TextView =
+            TextView(ctx).apply {
+                text = texte
+                setBackgroundResource(R.drawable.bg_zoom_btn)
+                setTextColor(Color.WHITE)
+                textSize = 18f
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(taille, taille).apply {
+                    if (margeHaut > 0) topMargin = margeHaut
+                }
+            }
+    }
+
     fun nouvelle(context: Context, hauteurDp: Int): MapView {
         val m = MapView(context)
         OfflineCarte.brancher(context, m)
+        m.setBuiltInZoomControls(false) // boutons personnalisés ci-dessous
         // Zoom au pincement même quand la carte est dans un défilement.
         m.setMultiTouchControls(true)
+        BoutonsZoom.ajouter(m, 28f, 6f)
         m.setOnTouchListener { v, _ ->
             (v.parent as? android.view.ViewGroup)?.requestDisallowInterceptTouchEvent(true)
             false

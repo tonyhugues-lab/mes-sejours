@@ -47,6 +47,8 @@ class TrajetDetailActivity : AppCompatActivity() {
 
         OfflineCarte.brancher(this, binding.map)
         binding.map.setMultiTouchControls(true) // zoom au pincement
+        binding.map.setBuiltInZoomControls(false) // boutons personnalisés
+        MiniCarte.BoutonsZoom.ajouter(binding.map)
 
         var json: JSONObject? = null
         try {

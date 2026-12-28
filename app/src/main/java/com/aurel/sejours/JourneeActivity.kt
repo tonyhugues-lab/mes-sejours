@@ -144,8 +144,7 @@ class JourneeActivity : AppCompatActivity() {
             binding.map.controller.setCenter(GeoPoint(46.6, 2.4))
         }
 
-        // Boutons fond de carte + zoom en bas à droite de la carte.
-        binding.btnFond.setOnClickListener { FondsCarte.choisir(this, binding.map) }
+        // Boutons zoom en bas à droite de la carte.
         binding.btnZoomIn.setOnClickListener { binding.map.controller.zoomIn() }
         binding.btnZoomOut.setOnClickListener { binding.map.controller.zoomOut() }
 
