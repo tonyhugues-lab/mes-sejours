@@ -93,6 +93,7 @@ object SejourJson {
                 eo.putOpt("ordre", e.ordre)
                 eo.putOpt("rang", e.rang)
                 eo.putOpt("trajet_json", e.trajetJson)
+                eo.putOpt("lien", e.lien)
                 etapes.put(eo)
             }
             o.put("etapes", etapes)
@@ -249,7 +250,8 @@ object SejourJson {
                     eo.str("heure_fin"),
                     eo.dbl("rang"),
                     eo.dbl("ordre"),
-                    eo.str("trajet_json")
+                    eo.str("trajet_json"),
+                    eo.str("lien")
                 )
             }
         }

@@ -84,6 +84,7 @@ class EtapeEditActivity : AppCompatActivity() {
                 ordre = e.ordre
                 binding.etLieu.setText(e.lieu)
                 binding.etDescription.setText(e.description)
+                binding.etLien.setText(e.lien ?: "")
                 lat = e.lat
                 lon = e.lon
                 documentId = e.documentId
@@ -253,6 +254,7 @@ class EtapeEditActivity : AppCompatActivity() {
     private fun enregistrer() {
         val lieu = binding.etLieu.text?.toString()?.trim().orEmpty()
         val description = binding.etDescription.text?.toString()?.trim().orEmpty()
+        val lien = binding.etLien.text?.toString()?.trim().orEmpty().ifEmpty { null }
         if (lieu.isEmpty()) {
             toast("Le nom de l'étape est obligatoire")
             return
@@ -262,9 +264,15 @@ class EtapeEditActivity : AppCompatActivity() {
             return
         }
         if (etapeId > 0) {
-            db.updateEtape(etapeId, heure, lieu.ifEmpty { null }, description, lat, lon, documentId, heureFin, rang, ordre)
+            db.updateEtape(
+                etapeId, heure, lieu.ifEmpty { null }, description, lat, lon, documentId,
+                heureFin, rang, ordre, lien
+            )
         } else {
-            db.insertEtape(journeeId, heure, lieu.ifEmpty { null }, description, lat, lon, documentId, heureFin, null, null)
+            db.insertEtape(
+                journeeId, heure, lieu.ifEmpty { null }, description, lat, lon, documentId,
+                heureFin, null, null, null, lien
+            )
             // Signale un AJOUT : la journée recadrera sa carte sur le nouveau point.
             val r = Intent()
             r.putExtra(EXTRA_AJOUT, true)

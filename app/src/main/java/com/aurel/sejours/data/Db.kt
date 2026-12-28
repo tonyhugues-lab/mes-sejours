@@ -9,10 +9,10 @@ import com.aurel.sejours.DebugLog
 
 private const val ETAPE_SELECT =
     "SELECT e.id, e.journee_id, e.heure, e.lieu, e.description, e.lat, e.lon, e.document_id, d.nom, " +
-        "e.heure_fin, e.rang, e.ordre, e.trajet_json " +
+        "e.heure_fin, e.rang, e.ordre, e.trajet_json, e.lien " +
         "FROM etapes e LEFT JOIN documents d ON e.document_id = d.id "
 
-class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejours.db", null, 11) {
+class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejours.db", null, 12) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -37,7 +37,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
             "CREATE TABLE etapes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
                 "journee_id INTEGER NOT NULL, heure TEXT, lieu TEXT, description TEXT, " +
                 "lat REAL, lon REAL, document_id INTEGER, heure_fin TEXT, rang REAL, ordre REAL, " +
-                "trajet_json TEXT)"
+                "trajet_json TEXT, lien TEXT)"
         )
     }
 
@@ -128,6 +128,13 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
             // v11 : image de couverture du séjour (carte de la liste)
             try {
                 db.execSQL("ALTER TABLE sejours ADD COLUMN couverture TEXT")
+            } catch (e: Exception) {
+            }
+        }
+        if (oldVersion < 12) {
+            // v12 : lien web optionnel sur une étape (bouton « Lien » de la carte)
+            try {
+                db.execSQL("ALTER TABLE etapes ADD COLUMN lien TEXT")
             } catch (e: Exception) {
             }
         }
@@ -602,10 +609,11 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
         val rang = if (c.isNull(10)) null else c.getDouble(10)
         val ordre = if (c.isNull(11)) null else c.getDouble(11)
         val trajetJson = if (c.isNull(12)) null else c.getString(12)
+        val lien = if (c.columnCount > 13 && !c.isNull(13)) c.getString(13) else null
         return Etape(
             c.getLong(0), c.getLong(1), c.getString(2), c.getString(3),
             c.getString(4) ?: "", lat, lon, docId, c.getString(8),
-            c.getString(9), rang, ordre, trajetJson
+            c.getString(9), rang, ordre, trajetJson, lien
         )
     }
 
@@ -650,7 +658,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
         journeeId: Long, heure: String?, lieu: String?, description: String,
         lat: Double?, lon: Double?, documentId: Long?,
         heureFin: String? = null, rang: Double? = null, ordre: Double? = null,
-        trajetJson: String? = null
+        trajetJson: String? = null, lien: String? = null
     ) {
         val o = ordre ?: maxOrdre() + 1.0
         writableDatabase.insert("etapes", null, ContentValues().apply {
@@ -665,6 +673,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
             if (rang != null) put("rang", rang) else putNull("rang")
             put("ordre", o)
             if (trajetJson != null) put("trajet_json", trajetJson) else putNull("trajet_json")
+            if (lien != null) put("lien", lien) else putNull("lien")
         })
     }
 
@@ -677,7 +686,8 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
     fun updateEtape(
         id: Long, heure: String?, lieu: String?, description: String,
         lat: Double?, lon: Double?, documentId: Long?,
-        heureFin: String? = null, rang: Double? = null, ordre: Double? = null
+        heureFin: String? = null, rang: Double? = null, ordre: Double? = null,
+        lien: String? = null
     ) {
         writableDatabase.update("etapes", ContentValues().apply {
             put("heure", heure)
@@ -689,6 +699,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
             put("heure_fin", heureFin)
             if (rang != null) put("rang", rang) else putNull("rang")
             if (ordre != null) put("ordre", ordre)
+            if (lien != null) put("lien", lien) else putNull("lien")
         }, "id = ?", arrayOf(id.toString()))
     }
 

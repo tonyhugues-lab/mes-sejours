@@ -84,6 +84,19 @@
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/tilLien"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Lien web (URL)">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/etLien"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="textUri" />
+            </com.google.android.material.textfield.TextInputLayout>
+
             <TextView
                 android:id="@+id/tvPosition"
                 android:layout_width="match_parent"

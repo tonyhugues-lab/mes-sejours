@@ -62,6 +62,20 @@ class SejourJsonTest {
     }
 
     @Test
+    fun exportImportConserveLienEtape() {
+        val sid = db.insertSejour("Lien", "2027-06-01", "2027-06-02", null, null, null, null)
+        val jid = db.insertJournee(sid, "2027-06-01", "J1", null, null, null, null, null, null)
+        db.insertEtape(jid, "10:00", "Lieu", "desc", null, null, null, lien = "https://example.org/x")
+        val json = SejourJson.exportJson(db, sid, filesDir)
+        assertTrue(json.contains("\"lien\""))
+        db.deleteSejour(sid)
+        SejourJson.importJson(db, json, filesDir)
+        val sid2 = db.sejours().first { it.nom == "Lien" }.id
+        val j2 = db.journees(sid2).first()
+        assertEquals("https://example.org/x", db.etapes(j2.id).first().lien)
+    }
+
+    @Test
     fun exportInclutCouverturesTracesEtFichiers() {
         val (sid, _, _) = creerSejourComplet()
         val sj = JSONObject(SejourJson.exportJson(db, sid, filesDir))

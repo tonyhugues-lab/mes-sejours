@@ -1,6 +1,7 @@
 package com.aurel.sejours
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -835,6 +836,19 @@ class JourneeActivity : AppCompatActivity() {
         couleur(com.google.android.material.R.attr.colorSurface)
     }
 
+    /** Ouvre le lien web d'une étape dans le navigateur (schéma ajouté si absent). */
+    private fun ouvrirLien(brut: String) {
+        val url = if (brut.startsWith("http://") || brut.startsWith("https://")) brut else "https://$brut"
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (ex: Exception) {
+            DebugLog.e("APP", "ouverture du lien $url impossible", ex)
+            android.widget.Toast.makeText(
+                this, "Ouverture du lien impossible", android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     inner class EtapeAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         inner class VH(val b: ItemEtapeBinding) : RecyclerView.ViewHolder(b.root)
@@ -935,6 +949,11 @@ class JourneeActivity : AppCompatActivity() {
                 }
             }
             b.btnDetail.setOnClickListener { ouvrirDetail(e) }
+            val lien = e.lien
+            b.btnLien.visibility = if (lien.isNullOrBlank()) View.GONE else View.VISIBLE
+            if (!lien.isNullOrBlank()) {
+                b.btnLien.setOnClickListener { ouvrirLien(lien) }
+            }
         }
     }
 
