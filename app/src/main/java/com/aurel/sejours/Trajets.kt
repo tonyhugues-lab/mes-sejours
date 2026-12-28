@@ -35,7 +35,11 @@ object Trajets {
         else -> "🚏"
     }
 
-    private fun getJson(u: String): String {
+    /** Point d'entrée HTTP. Les tests unitaires le remplacent par un faux
+     *  (voir TrajetsTest) : aucune requête réseau n'est émise pendant les tests. */
+    internal var httpGet: (String) -> String = ::getJsonReal
+
+    private fun getJsonReal(u: String): String {
         val conn = URL(u).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.setRequestProperty("User-Agent", UA)
@@ -67,7 +71,7 @@ object Trajets {
     ): VerifPlan = try {
         val off = offsetDz()
         val t = URLEncoder.encode("${dateIso}T${heure}:00$off", "UTF-8")
-        val raw = getJson(
+        val raw = httpGet(
             "https://api.transitous.org/api/v6/plan?fromPlace=$flat,$flon&toPlace=$tlat,$tlon&time=$t"
         )
         val o = JSONObject(raw)
@@ -91,7 +95,7 @@ object Trajets {
     private fun queryMotis(flat: Double, flon: Double, tlat: Double, tlon: Double, time: String): JSONObject {
         val t = URLEncoder.encode(time, "UTF-8")
         val u = "https://api.transitous.org/api/v6/plan?fromPlace=$flat,$flon&toPlace=$tlat,$tlon&time=$t"
-        return JSONObject(getJson(u))
+        return JSONObject(httpGet(u))
     }
 
     // ------------------------------------------- zone non couverte : hybrides
@@ -135,7 +139,7 @@ object Trajets {
         )
         for (h in hosts) {
             try {
-                val r = JSONObject(getJson("$h/$flon,$flat;$tlon,$tlat?overview=full&geometries=geojson"))
+                val r = JSONObject(httpGet("$h/$flon,$flat;$tlon,$tlat?overview=full&geometries=geojson"))
                 val route = r.getJSONArray("routes").getJSONObject(0)
                 val min = (route.getDouble("duration") / 60).toInt()
                 val coords = route.getJSONObject("geometry").getJSONArray("coordinates")
@@ -373,7 +377,7 @@ object Trajets {
             try {
                 DebugLog.i("TRAJETS", "pied : essai via $h")
                 val u = h + "$flon,$flat;$tlon,$tlat?overview=false"
-                val j = JSONObject(getJson(u))
+                val j = JSONObject(httpGet(u))
                 val r = j.getJSONArray("routes").getJSONObject(0)
                 val min = (r.getDouble("duration") / 60).toInt()
                 val km = r.getDouble("distance") / 1000
@@ -411,11 +415,17 @@ object Trajets {
         var index = 0; var lat = 0; var lon = 0
         while (index < s.length) {
             var result = 0; var shift = 0; var b: Int
-            do { b = s[index++].code - 63; result = result or ((b and 0x1F) shl shift); shift += 5 } while (b >= 0x20)
+            do {
+                if (index >= s.length) return out // chunk tronqué : on s'arrête proprement
+                b = s[index++].code - 63; result = result or ((b and 0x1F) shl shift); shift += 5
+            } while (b >= 0x20)
             val dlat = if (result and 1 != 0) (result shr 1).inv() else result shr 1
             lat += dlat
             result = 0; shift = 0
-            do { b = s[index++].code - 63; result = result or ((b and 0x1F) shl shift); shift += 5 } while (b >= 0x20)
+            do {
+                if (index >= s.length) return out
+                b = s[index++].code - 63; result = result or ((b and 0x1F) shl shift); shift += 5
+            } while (b >= 0x20)
             val dlon = if (result and 1 != 0) (result shr 1).inv() else result shr 1
             lon += dlon
             out.add(doubleArrayOf(lat / factor, lon / factor))
@@ -514,7 +524,7 @@ object Trajets {
             )
             for (h in hosts) {
                 try {
-                    val r = JSONObject(getJson("$h/$flon,$flat;$tlon,$tlat?overview=full&geometries=geojson"))
+                    val r = JSONObject(httpGet("$h/$flon,$flat;$tlon,$tlat?overview=full&geometries=geojson"))
                     val route = r.getJSONArray("routes").getJSONObject(0)
                     val min = (route.getDouble("duration") / 60).toInt()
                     val coords = route.getJSONObject("geometry").getJSONArray("coordinates")
@@ -608,7 +618,7 @@ object Trajets {
 
                 var windowErr: String? = null
                 fun safeQuery(date: String, time: String): String? = try {
-                    getJson(urlMotis(date, time))
+                    httpGet(urlMotis(date, time))
                 } catch (e: Exception) {
                     DebugLog.e("TRAJETS", "plan : requête $time échouée", e)
                     if (windowErr == null &&

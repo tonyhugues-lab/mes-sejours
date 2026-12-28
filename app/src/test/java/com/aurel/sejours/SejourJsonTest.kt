@@ -4,6 +4,7 @@ import com.aurel.sejours.data.Db
 import com.aurel.sejours.data.DocumentType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -59,6 +60,31 @@ class SejourJsonTest {
             "11:00", 0.5, 1.0, "{\"de\":[1,2],\"arr\":[3,4]}"
         )
         return Triple(sid, jid, did)
+    }
+
+    @Test
+    fun importFichierQuiNonExportLeveErreur() {
+        try {
+            SejourJson.importJson(db, """{"foo": 1}""", filesDir)
+            throw AssertionError("un JSON sans séjour doit être refusé")
+        } catch (expected: IllegalArgumentException) {
+            // attendu
+        }
+    }
+
+    @Test
+    fun allerRetourChampsOptionnelsRestentNull() {
+        val sid = db.insertSejour("Minimal", "2027-07-01", "2027-07-02", null, null, null, null)
+        val jid = db.insertJournee(sid, "2027-07-01", "J1", null, null, null, null, null, null, null, null)
+        db.insertEtape(jid, "10:00", "Lieu", "desc", null, null, null)
+        val json = SejourJson.exportJson(db, sid, filesDir)
+        db.deleteSejour(sid)
+        SejourJson.importJson(db, json, filesDir)
+        val sid2 = db.sejours().first { it.nom == "Minimal" }.id
+        val e = db.etapes(db.journees(sid2).first().id).first()
+        assertNull(e.lien)
+        assertNull(e.trajetJson)
+        assertNull(db.journee(db.journees(sid2).first().id)?.traceJson)
     }
 
     @Test

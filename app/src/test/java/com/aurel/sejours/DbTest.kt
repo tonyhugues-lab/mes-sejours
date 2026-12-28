@@ -1,0 +1,143 @@
+package com.aurel.sejours
+
+import com.aurel.sejours.data.Db
+import com.aurel.sejours.data.DocumentType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * Tests unitaires de la couche SQLite [Db] (Robolectric : SQLite réel) :
+ * schéma complet, aller-retour des champs optionnels, suppressions en cascade,
+ * comptages et tracés.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class DbTest {
+
+    private lateinit var db: Db
+
+    @Before
+    fun setup() {
+        db = Db(RuntimeEnvironment.getApplication())
+    }
+
+    private fun colonnes(table: String): List<String> {
+        val raw = RuntimeEnvironment.getApplication()
+            .openOrCreateDatabase("sejours.db", 0, null)
+        raw.rawQuery("PRAGMA table_info($table)", null).use { c ->
+            val noms = ArrayList<String>()
+            while (c.moveToNext()) noms.add(c.getString(1))
+            return noms
+        }
+    }
+
+    private fun sejourMinimal(nom: String = "S"): Long =
+        db.insertSejour(nom, "2027-06-01", "2027-06-02", null, null, null, null)
+
+    @Test
+    fun schemaTablesEtColonnesAttendues() {
+        // Régression v91 : une colonne oubliée au CREATE TABLE casse les SELECT.
+        db.sejours() // force la création du fichier par le helper avant le PRAGMA
+        val etapes = colonnes("etapes")
+        for (col in listOf("journee_id", "heure", "lat", "lon", "heure_fin", "rang", "trajet_json", "lien")) {
+            assertTrue("colonne etapes.$col absente : $etapes", col in etapes)
+        }
+        val journees = colonnes("journees")
+        for (col in listOf("sejour_id", "date", "trace_json", "couverture", "depart_lat", "arrivee_lat")) {
+            assertTrue("colonne journees.$col absente : $journees", col in journees)
+        }
+        val docs = colonnes("documents")
+        for (col in listOf("sejour_id", "nom", "type", "fichier", "lat", "lon")) {
+            assertTrue("colonne documents.$col absente : $docs", col in docs)
+        }
+    }
+
+    @Test
+    fun lienEtapeNullParDefautPuisValeur() {
+        val sid = sejourMinimal()
+        val jid = db.insertJournee(sid, "2027-06-01", "J1", null, null, null, null, null, null, null, null)
+        db.insertEtape(jid, "10:00", "Lieu", "desc", null, null, null)
+        db.insertEtape(jid, "11:00", "Lieu2", "desc", null, null, null, lien = "https://example.org")
+        val es = db.etapes(jid)
+        assertEquals(2, es.size)
+        assertNull(es[0].lien)
+        assertEquals("https://example.org", es[1].lien)
+    }
+
+    @Test
+    fun suppressionSejourEnCascade() {
+        val sid = sejourMinimal()
+        val dirDocs = java.io.File(RuntimeEnvironment.getApplication().filesDir, "docs/$sid")
+            .apply { mkdirs() }
+        val did = db.insertDocument(
+            sid, "Doc", DocumentType.VISITE, null, null,
+            java.io.File(dirDocs, "f.png").absolutePath, null, null, null, null, null
+        )
+        val jid = db.insertJournee(sid, "2027-06-01", "J1", null, null, null, null, null, null, null, null)
+        db.insertEtape(jid, "10:00", "Lieu", "desc", 1.0, 2.0, did)
+        assertEquals(1, db.nbDocuments(sid))
+        assertEquals(1, db.nbJournees(sid))
+        assertEquals(1, db.nbEtapes(jid))
+
+        db.deleteSejour(sid)
+
+        assertNull(db.sejour(sid))
+        assertEquals(0, db.journees(sid).size)
+        assertEquals(0, db.documents(sid).size)
+        assertEquals(0, db.etapes(jid).size)
+    }
+
+    @Test
+    fun comptagesEtLectureSejour() {
+        val sid = sejourMinimal("Lecture")
+        val jid = db.insertJournee(sid, "2027-06-01", "J1", null, null, null, null, null, null, null, null)
+        db.insertEtape(jid, "10:00", "Lieu", "desc", null, null, null)
+        db.insertEtape(jid, "11:00", "Lieu2", "desc", null, null, null)
+        assertEquals(1, db.nbJournees(sid))
+        assertEquals(2, db.nbEtapes(jid))
+        assertEquals("Lecture", db.sejour(sid)?.nom)
+        assertEquals(listOf(sid), db.sejours().map { it.id })
+    }
+
+    @Test
+    fun traceSauvegardeeEtDistance() {
+        val sid = sejourMinimal()
+        val jid = db.insertJournee(sid, "2027-06-01", "J1", null, null, null, null, null, null, null, null)
+        assertEquals(0.0, db.distanceJournee(jid), 0.0001)
+        db.insertEtape(jid, "10:00", "A", "d", 45.9, 6.1, null)
+        db.insertEtape(jid, "11:00", "B", "d", 45.93, 6.15, null)
+        assertTrue(db.distanceJournee(jid) > 0.0)
+        db.setTrace(
+            jid,
+            """[{"id":1,"de":[45.9,6.1],"arr":[45.93,6.15],"pts":[[45.9,6.1],[45.915,6.125],[45.93,6.15]]}]"""
+        )
+        val j = db.journee(jid)
+        assertNotNull(j?.traceJson)
+        assertTrue(db.distanceJournee(jid) > 0.0)
+    }
+
+    @Test
+    fun updateEtapeConserveLienEtTrajet() {
+        val sid = sejourMinimal()
+        val jid = db.insertJournee(sid, "2027-06-01", "J1", null, null, null, null, null, null, null, null)
+        db.insertEtape(jid, "10:00", "Lieu", "desc", null, null, null, lien = "https://a")
+        val e = db.etapes(jid).first()
+        db.updateEtape(
+            e.id, heure = "12:30", lieu = "Nouveau",
+            description = e.description ?: "", lat = null, lon = null,
+            documentId = null, lien = e.lien
+        )
+        val e2 = db.etapes(jid).first()
+        assertEquals("12:30", e2.heure)
+        assertEquals("Nouveau", e2.lieu)
+        assertEquals("https://a", e2.lien)
+    }
+}
