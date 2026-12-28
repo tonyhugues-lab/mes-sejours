@@ -1,0 +1,367 @@
+package com.aurel.sejours
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import com.aurel.sejours.data.Db
+import com.aurel.sejours.data.DocumentType
+import com.aurel.sejours.data.Etape
+import com.aurel.sejours.data.Journee
+import com.aurel.sejours.data.Sejour
+import com.aurel.sejours.util.Dates
+import org.json.JSONArray
+import org.json.JSONObject
+import org.osmdroid.util.BoundingBox
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polyline
+
+/**
+ * Contrôleur de la carte d'une journée, extrait de [JourneeActivity] :
+ * marqueurs (étapes numérotées, trajets, hôtels, départ/arrivée),
+ * polylignes des tracés sauvegardés, cadrage automatique, purge des
+ * traces orphelines et mise en avant d'un marqueur au clic.
+ *
+ * Le comportement est strictement celui de l'ancienne [JourneeActivity] ;
+ * seule la place change.
+ */
+class CarteJournee(
+    private val map: MapView,
+    private val db: Db,
+    private val sejourId: Long,
+    private val estTrajet: (Etape) -> Boolean
+) {
+
+    private val markers = ArrayList<Marker>()
+
+    // Marqueur d'une étape (par id) + son numéro, pour le mettre en avant au clic.
+    private val markerParEtapeId = HashMap<Long, Marker>()
+    private val numeroParMarker = HashMap<Marker, Int>()
+    private var marqueurMisEnAvant: Marker? = null
+    private var cadreFait = false // cadrage auto effectué sur cet écran
+    private val traces = ArrayList<Polyline>()
+    private val tracesSauv = ArrayList<TraceSauve>()
+
+    private val resources get() = map.context.resources
+
+    /** Un trajet sauvegardé : identifiant, extrémités, géométrie complète. */
+    private class TraceSauve(val id: Long, val de: DoubleArray, val arr: DoubleArray, val pts: List<DoubleArray>)
+
+    /** Centre la carte sur le séjour (sinon centre par défaut + zoom 6). */
+    fun centrageInitial() {
+        val sejour: Sejour? = db.sejour(sejourId)
+        if (sejour?.lat != null && sejour.lon != null) {
+            map.controller.setCenter(GeoPoint(sejour.lat, sejour.lon))
+            map.controller.setZoom(sejour.zoom ?: 6.0)
+        } else {
+            map.controller.setZoom(6.0)
+            map.controller.setCenter(GeoPoint(46.6, 2.4))
+        }
+    }
+
+    /** Recadre la carte au prochain rafraîchissement (retour d'un ajout). */
+    fun recadrer() {
+        cadreFait = false
+    }
+
+    /** Reconstruit marqueurs et polylignes, puis cadre si premier affichage. */
+    fun majMarqueurs(journee: Journee, etapes: List<Etape>) {
+        markers.forEach { map.overlays.remove(it) }
+        markers.clear()
+        markerParEtapeId.clear()
+        numeroParMarker.clear()
+        marqueurMisEnAvant = null
+        val points = ArrayList<GeoPoint>()
+        val avecCoord = ArrayList<Pair<Int, Etape>>()
+        for ((i, e) in etapes.withIndex())
+            if (e.lat != null && e.lon != null) avecCoord.add(i to e)
+        var numero = 0
+        for ((_, e) in avecCoord) {
+            val m = Marker(map)
+            m.position = GeoPoint(e.lat!!, e.lon!!)
+            if (estTrajet(e)) {
+                // Un trajet enregistré n'est pas une étape : pastille transport.
+                m.setIcon(iconeEmoji("🚆"))
+            } else {
+                numero++
+                m.setIcon(iconeNumero(numero))
+                numeroParMarker[m] = numero
+            }
+            m.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            m.title = e.lieu?.ifEmpty { null } ?: e.description.ifEmpty { null } ?: "Étape"
+            m.snippet = e.heure
+            markers.add(m)
+            markerParEtapeId[e.id] = m
+            points.add(GeoPoint(e.lat!!, e.lon!!))
+        }
+        // Les hôtels du séjour (avec position) apparaissent avec une icône hôtel,
+        // seulement si la journée tombe dans leur période de séjour.
+        for (d in db.documents(sejourId)) {
+            if (d.type == DocumentType.HOTEL &&
+                d.lat != null && d.lon != null &&
+                (d.date == null || d.date <= journee.date) &&
+                (d.dateFin == null || journee.date <= d.dateFin)
+            ) {
+                val hp = GeoPoint(d.lat, d.lon)
+                val m = Marker(map)
+                m.position = hp
+                m.setIcon(iconeHotel())
+                m.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                m.title = d.nom
+                m.snippet = "Hôtel" + (d.date?.let { " · ${Dates.court(d.date)}" } ?: "")
+                markers.add(m)
+                points.add(hp)
+            }
+        }
+        val depLat = journee.departLat
+        val depLon = journee.departLon
+        if (depLat != null && depLon != null) {
+            val dp = GeoPoint(depLat, depLon)
+            val m = Marker(map)
+            m.position = dp
+            m.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            m.title = "Départ : ${journee.departNom ?: ""}"
+            m.snippet = "Point de départ"
+            markers.add(m)
+            points.add(dp)
+        }
+        val arrLat = journee.arriveeLat
+        val arrLon = journee.arriveeLon
+        if (arrLat != null && arrLon != null) {
+            val ap = GeoPoint(arrLat, arrLon)
+            val m = Marker(map)
+            m.position = ap
+            m.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            m.title = "Arrivée : ${journee.arriveeNom ?: ""}"
+            m.snippet = "Point d'arrivée"
+            markers.add(m)
+            points.add(ap)
+        }
+        // Tous les trajets sauvegardés (entre étapes, hôtel↔étape, etc.)
+        // sont tracés avec leur géométrie réelle ; sans trajet défini, aucun trait.
+        traces.forEach { map.overlays.remove(it) }
+        traces.clear()
+        for (t in tracesSauv) {
+            if (t.pts.size < 2) continue
+            val pl = Polyline(map)
+            pl.setPoints(t.pts.map { GeoPoint(it[0], it[1]) })
+            pl.color = Color.parseColor("#1976D2")
+            pl.width = 8f
+            map.overlays.add(pl)
+            traces.add(pl)
+        }
+        // Les marqueurs sont ajoutés après la ligne : ils restent au-dessus.
+        markers.forEach { map.overlays.add(it) }
+        // Premier affichage (ouverture / changement de journée) : la carte cadre
+        // tous les points. Au retour depuis un détail, le zoom de l'utilisateur
+        // est conservé.
+        if (!cadreFait && points.isNotEmpty()) {
+            cadreFait = true
+            // Attends la mise en page de la carte (sinon zoom calculé sur
+            // une taille 0).
+            map.post { cadrerCarte(points) }
+        }
+    }
+
+    /** Zoome au minimum pour que tous les points tiennent sur la carte (marge incluse). */
+    private fun cadrerCarte(points: List<GeoPoint>) {
+        val lats = points.map { it.latitude }
+        val lons = points.map { it.longitude }
+        val minLat = lats.min()
+        val maxLat = lats.max()
+        val minLon = lons.min()
+        val maxLon = lons.max()
+        val centre = GeoPoint((minLat + maxLat) / 2, (minLon + maxLon) / 2)
+        if (maxLat - minLat < 0.0005 && maxLon - minLon < 0.0005) {
+            // Un seul point : zoom quartier.
+            map.controller.setCenter(centre)
+            map.controller.setZoom(15.0)
+            return
+        }
+        val padLat = (maxLat - minLat) * 0.35 + 0.004
+        val padLon = (maxLon - minLon) * 0.35 + 0.004
+        map.zoomToBoundingBox(
+            BoundingBox(
+                (maxLat + padLat).coerceAtMost(90.0),
+                (maxLon + padLon).coerceAtMost(180.0),
+                (minLat - padLat).coerceAtLeast(-90.0),
+                (minLon - padLon).coerceAtLeast(-180.0)
+            ),
+            true
+        )
+    }
+
+    /** Au clic sur une étape : son marqueur passe au premier plan (au-dessus des
+     *  autres) et son numéro s'agrandit pour le repérer. */
+    fun mettreEnAvant(e: Etape) {
+        val m = markerParEtapeId[e.id] ?: return
+        // Rend l'icône normale au marqueur mis en avant précédemment.
+        val ancien = marqueurMisEnAvant
+        if (ancien != null && ancien !== m) {
+            numeroParMarker[ancien]?.let { ancien.setIcon(iconeNumero(it)) }
+        }
+        // Dessiné en dernier : il passe au-dessus des autres marqueurs.
+        map.overlays.remove(m)
+        map.overlays.add(m)
+        val num = numeroParMarker[m]
+        if (num != null) {
+            m.setIcon(iconeNumero(num, grosse = true))
+            marqueurMisEnAvant = m
+        } else {
+            marqueurMisEnAvant = null
+        }
+    }
+
+    /** Icône ronde teal avec un numéro blanc : marqueur d'étape numéroté. */
+    private fun iconeNumero(n: Int, grosse: Boolean = false): Drawable {
+        val d = resources.displayMetrics.density
+        val size = ((if (grosse) 46 else 34) * d).toInt()
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.WHITE
+        c.drawCircle(size / 2f, size / 2f, size / 2f - d, p)
+        p.color = Color.parseColor("#00796B")
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2 * d
+        c.drawCircle(size / 2f, size / 2f, size / 2f - 2 * d, p)
+        p.style = Paint.Style.FILL
+        p.color = Color.parseColor("#00796B")
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = (if (grosse) 20 else 15) * d
+        p.typeface = Typeface.DEFAULT_BOLD
+        val ty = size / 2f - (p.descent() + p.ascent()) / 2
+        c.drawText(n.toString(), size / 2f, ty, p)
+        return BitmapDrawable(resources, bmp)
+    }
+
+    /** Icône ronde avec un emoji centré : marqueur hôtel, transport… */
+    private fun iconeEmoji(emoji: String): Drawable {
+        val d = resources.displayMetrics.density
+        val size = (34 * d).toInt()
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.WHITE
+        c.drawCircle(size / 2f, size / 2f, size / 2f - d, p)
+        p.color = Color.parseColor("#00796B")
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2 * d
+        c.drawCircle(size / 2f, size / 2f, size / 2f - 2 * d, p)
+        p.style = Paint.Style.FILL
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = 17 * d
+        val ty = size / 2f - (p.descent() + p.ascent()) / 2
+        c.drawText(emoji, size / 2f, ty, p)
+        return BitmapDrawable(resources, bmp)
+    }
+
+    /** Icône ronde avec l'emoji hôtel : marqueur d'hôtel. */
+    private fun iconeHotel(): Drawable = iconeEmoji("🏨")
+
+    /** Charge la liste des trajets sauvegardés (format tableau, ou ancien objet unique). */
+    fun chargerTrace(json: String?) {
+        tracesSauv.clear()
+        if (json == null) return
+        fun pt(a: JSONArray) = doubleArrayOf(a.getDouble(0), a.getDouble(1))
+        fun pts(j: JSONObject): List<DoubleArray> {
+            val jp = j.getJSONArray("pts")
+            val out = ArrayList<DoubleArray>()
+            for (i in 0 until jp.length()) out.add(pt(jp.getJSONArray(i)))
+            return out
+        }
+        try {
+            if (json.trim().startsWith("[")) {
+                val ja = JSONArray(json)
+                for (i in 0 until ja.length()) {
+                    val jo = ja.getJSONObject(i)
+                    tracesSauv.add(
+                        TraceSauve(
+                            jo.optLong("id", (i + 1).toLong()),
+                            pt(jo.getJSONArray("de")), pt(jo.getJSONArray("arr")), pts(jo)
+                        )
+                    )
+                }
+            } else {
+                val jo = JSONObject(json)
+                tracesSauv.add(
+                    TraceSauve(1L, pt(jo.getJSONArray("de")), pt(jo.getJSONArray("arr")), pts(jo))
+                )
+            }
+        } catch (ex: Exception) {
+            DebugLog.e("CARTE", "trace illisible", ex)
+        }
+    }
+
+    /**
+     * Supprime les traces orphelines : aucun trajet de la journée ne les
+     * référence (par id ou par extrémité). Couvre les annulations de la
+     * fenêtre de sélection et les anciens trajets sans traceId.
+     */
+    fun purgerTracesOrphelines(journeeId: Long, etapes: List<Etape>) {
+        if (tracesSauv.isEmpty()) return
+        fun egale(t: DoubleArray, lat: Double, lon: Double) =
+            Math.abs(t[0] - lat) < 0.0005 && Math.abs(t[1] - lon) < 0.0005
+        data class Ref(val id: Long, val de: DoubleArray?, val arr: DoubleArray?)
+        val refs = try {
+            etapes.filter { estTrajet(it) }.map { e ->
+                var id = -1L
+                var de: DoubleArray? = null
+                var arr: DoubleArray? = null
+                val jo = JSONObject(e.trajetJson ?: "{}")
+                id = jo.optLong("traceId", -1L)
+                fun pt(k: String): DoubleArray? =
+                    if (jo.has(k)) {
+                        val a = jo.getJSONArray(k)
+                        doubleArrayOf(a.getDouble(0), a.getDouble(1))
+                    } else null
+                de = pt("de"); arr = pt("arr")
+                if (arr == null && e.lat != null && e.lon != null) {
+                    arr = doubleArrayOf(e.lat, e.lon)
+                }
+                Ref(id, de, arr)
+            }
+        } catch (ex: Exception) {
+            // trajet_json illisible : on garde toutes les traces par prudence
+            DebugLog.e("CARTE", "purge orphelines abandonnée", ex)
+            return
+        }
+        val avant = tracesSauv.size
+        tracesSauv.removeAll { t ->
+            refs.none { r ->
+                (r.id > 0 && r.id == t.id) ||
+                    (r.arr != null && (egale(r.arr, t.de[0], t.de[1]) || egale(r.arr, t.arr[0], t.arr[1]))) ||
+                    (r.de != null && (egale(r.de, t.de[0], t.de[1]) || egale(r.de, t.arr[0], t.arr[1])))
+            }
+        }
+        if (tracesSauv.size != avant) {
+            val n = avant - tracesSauv.size
+            DebugLog.i("CARTE", if (n == 1) "1 trace orpheline purgée" else "$n traces orphelines purgées")
+            sauvegarderTraces(journeeId)
+        }
+    }
+
+    private fun sauvegarderTraces(journeeId: Long) {
+        val ja = JSONArray()
+        for (t in tracesSauv) {
+            val jo = JSONObject()
+            jo.put("id", t.id)
+            jo.put("de", JSONArray().put(t.de[0]).put(t.de[1]))
+            jo.put("arr", JSONArray().put(t.arr[0]).put(t.arr[1]))
+            val jp = JSONArray()
+            for (p in t.pts) jp.put(JSONArray().put(p[0]).put(p[1]))
+            jo.put("pts", jp)
+            ja.put(jo)
+        }
+        try {
+            db.setTrace(journeeId, ja.toString())
+        } catch (ex: Exception) {
+            DebugLog.e("CARTE", "sauvegarde trace impossible", ex)
+        }
+    }
+}
