@@ -380,6 +380,8 @@ object MiniCarte {
         return wrapper to m
     }
 
+    /** Pastille ronde vide : remplacée par [marqueursExtremite] (bulles sans
+     *  contenu jugées vides par l'utilisateur) — conservée pour usage futur. */
     fun pastille(map: MapView, g: GeoPoint): Marker {
         val s = BilletViews.dp(map.context, 26)
         val fond = GradientDrawable().apply {
@@ -392,6 +394,26 @@ object MiniCarte {
             setPosition(g)
             setIcon(fond)
         }
+    }
+
+    /** Marqueur hôtel : rond blanc + emoji 🏨 ancré en bas (comme la carte journée). */
+    fun iconeHotelMarker(map: MapView, g: GeoPoint): Marker = Marker(map).apply {
+        position = g
+        setIcon(iconeEmoji(map.context, "🏨"))
+        // Au-dessus du point, pour ne pas masquer un numéro.
+        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+    }
+
+    /** Marqueurs d'une extrémité de trajet avec CONTENU : numéro d'étape si
+     *  reconnu, icône hôtel si hôtel, sinon numéro 1 (jamais de bulle vide). */
+    fun marqueursExtremite(
+        map: MapView, g: GeoPoint, num: Int?, estHotel: Boolean
+    ): List<Marker> {
+        val ajouts = ArrayList<Marker>()
+        if (num == null && !estHotel) ajouts.add(pastilleNumero(map, g, 1))
+        if (num != null) ajouts.add(pastilleNumero(map, g, num))
+        if (estHotel) ajouts.add(iconeHotelMarker(map, g))
+        return ajouts
     }
 
     /** Pastille numérotée (numéro d'étape du trajet sur la carte) :
@@ -424,16 +446,15 @@ object MiniCarte {
         return android.graphics.drawable.BitmapDrawable(context.resources, bmp)
     }
 
-    /** Trace la polyligne puis les marqueurs (au-dessus). */
-    fun tracer(map: MapView, geo: List<GeoPoint>, de: GeoPoint?, arr: GeoPoint?) {
+    /** Trace la polyligne ; les extrémités sont ajoutées par l'appelant via
+     *  [marqueursExtremite] (numéro d'étape ou hôtel, jamais de bulle vide). */
+    fun tracer(map: MapView, geo: List<GeoPoint>) {
         if (geo.size < 2) return
         val pl = Polyline()
         pl.setPoints(geo)
         pl.outlinePaint.color = 0xFF1976D2.toInt()
         pl.outlinePaint.strokeWidth = 8f
         map.overlays.add(pl)
-        de?.let { map.overlays.add(pastille(map, it)) }
-        if (arr != null && arr != de) map.overlays.add(pastille(map, arr))
     }
 
     /** Zoome sur le tracé dès que la carte a une taille réelle. */

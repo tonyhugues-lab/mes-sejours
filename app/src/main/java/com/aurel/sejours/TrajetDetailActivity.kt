@@ -91,37 +91,35 @@ class TrajetDetailActivity : AppCompatActivity() {
         val map = binding.map
         fun pt(a: org.json.JSONArray) = GeoPoint(a.getDouble(0), a.getDouble(1))
 
+        // Aides partagées par les deux branches : numérotation des étapes et hôtel.
+        val journeeId = intent.getLongExtra(EXTRA_JOURNEE_ID, -1L)
+        val sejourId = intent.getLongExtra(EXTRA_SEJOUR_ID, -1L)
+        fun proche(a: GeoPoint, b: GeoPoint) =
+            Math.hypot(a.latitude - b.latitude, a.longitude - b.longitude) < 0.0005
+        // Numérotation des étapes comme sur la carte journée (trajets non comptés).
+        val etapesJ = if (journeeId > 0) db.etapes(journeeId) else emptyList()
+        fun numeroEtape(g: GeoPoint): Int? {
+            var n = 0
+            for (ej in etapesJ) {
+                if (ej.trajetJson != null || ej.description.startsWith("≈")) continue
+                val la = ej.lat ?: continue
+                val lo = ej.lon ?: continue
+                n++
+                if (proche(GeoPoint(la, lo), g)) return n
+            }
+            return null
+        }
+        val hotel = if (sejourId > 0) db.documents(sejourId).firstOrNull {
+            it.type == com.aurel.sejours.data.DocumentType.HOTEL &&
+                it.lat != null && it.lon != null
+        } else null
+        fun estHotel(g: GeoPoint) =
+            hotel != null && proche(g, GeoPoint(hotel.lat!!, hotel.lon!!))
+
         // Nouveau format : géométries par leg → tracé par mode + numéros.
         val jl = j?.optJSONArray("legs")
         val jlg = j?.optJSONArray("legsGeo")
         if (jl != null && jlg != null && jlg.length() > 0) {
-            val journeeId = intent.getLongExtra(EXTRA_JOURNEE_ID, -1L)
-            val sejourId = intent.getLongExtra(EXTRA_SEJOUR_ID, -1L)
-            fun proche(a: GeoPoint, b: GeoPoint) =
-                Math.hypot(a.latitude - b.latitude, a.longitude - b.longitude) < 0.0005
-            // Numérotation des étapes comme sur la carte journée (trajets non comptés).
-            val etapesJ = if (journeeId > 0) db.etapes(journeeId) else emptyList()
-            fun numeroEtape(g: GeoPoint): Int? {
-                var n = 0
-                for (ej in etapesJ) {
-                    if (ej.trajetJson != null || ej.description.startsWith("≈")) continue
-                    val la = ej.lat ?: continue
-                    val lo = ej.lon ?: continue
-                    n++
-                    if (proche(GeoPoint(la, lo), g)) return n
-                }
-                return null
-            }
-            val hotel = if (sejourId > 0) db.documents(sejourId).firstOrNull {
-                it.type == com.aurel.sejours.data.DocumentType.HOTEL &&
-                    it.lat != null && it.lon != null
-            } else null
-            fun iconeHotel(g: GeoPoint) = Marker(map).apply {
-                position = g
-                setIcon(MiniCarte.iconeEmoji(this@TrajetDetailActivity, "🏨"))
-                // Au-dessus du point, pour ne pas masquer un numéro.
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-            }
 
             // Géométries de chaque leg.
             val ptsLegs = ArrayList<List<GeoPoint>>()
@@ -161,26 +159,17 @@ class TrajetDetailActivity : AppCompatActivity() {
 
             // Départ : icône correspondant à la carte journée (hôtel, numéro d'étape).
             debut?.let { d ->
-                val estHotel = hotel != null && proche(d, GeoPoint(hotel.lat!!, hotel.lon!!))
-                val num = numeroEtape(d)
-                val ajouts = ArrayList<Marker>()
-                if (num == null && !estHotel) {
-                    // Point inconnu : pastille numérotée du 1er leg.
-                    ajouts.add(MiniCarte.pastilleNumero(map, d, 1))
-                } else {
-                    if (num != null) ajouts.add(MiniCarte.pastilleNumero(map, d, num))
-                    if (estHotel) ajouts.add(iconeHotel(d))
-                }
-                map.overlays.addAll(ajouts)
+                map.overlays.addAll(
+                    MiniCarte.marqueursExtremite(map, d, numeroEtape(d), estHotel(d))
+                )
             }
             // Arrivée : numéro d'étape (ou dernier leg) + icône hôtel le cas échéant.
             fin?.let { f ->
-                val ajouts = ArrayList<Marker>()
-                ajouts.add(MiniCarte.pastilleNumero(map, f, numeroEtape(f) ?: jl.length()))
-                if (hotel != null && proche(f, GeoPoint(hotel.lat!!, hotel.lon!!))) {
-                    ajouts.add(iconeHotel(f))
-                }
-                map.overlays.addAll(ajouts)
+                map.overlays.addAll(
+                    MiniCarte.marqueursExtremite(
+                        map, f, numeroEtape(f) ?: jl.length(), estHotel(f)
+                    )
+                )
             }
             if (all.size >= 2) MiniCarte.zoomApresMesure(map, all)
             return
@@ -205,7 +194,6 @@ class TrajetDetailActivity : AppCompatActivity() {
 
         // Tracé mémorisé pour ce couple de points (journee.trace_json).
         var geo: List<GeoPoint>? = null
-        val journeeId = intent.getLongExtra(EXTRA_JOURNEE_ID, -1L)
         val traceJson = if (journeeId > 0) db.journee(journeeId)?.traceJson else null
         DebugLog.i("CARTE", "dessinerCarte : de=$de arr=$arr journeeId=$journeeId trace=${traceJson != null}")
         if (de != null && arr != null && traceJson != null) {
@@ -234,11 +222,25 @@ class TrajetDetailActivity : AppCompatActivity() {
         }
 
         if (geo != null && geo!!.size >= 2) {
-            MiniCarte.tracer(map, geo!!, de, arr)
+            MiniCarte.tracer(map, geo!!)
+            de?.let { g ->
+                map.overlays.addAll(
+                    MiniCarte.marqueursExtremite(map, g, numeroEtape(g), estHotel(g))
+                )
+            }
+            arr?.let { g ->
+                if (de == null || !proche(g, de!!)) {
+                    map.overlays.addAll(
+                        MiniCarte.marqueursExtremite(map, g, numeroEtape(g), estHotel(g))
+                    )
+                }
+            }
             MiniCarte.zoomApresMesure(map, geo!!)
         } else if (de != null) {
-            map.overlays.add(MiniCarte.pastille(map, de))
-            MiniCarte.centreApresMesure(map, de)
+            map.overlays.addAll(
+                MiniCarte.marqueursExtremite(map, de!!, numeroEtape(de!!), estHotel(de!!))
+            )
+            MiniCarte.centreApresMesure(map, de!!)
         }
     }
 

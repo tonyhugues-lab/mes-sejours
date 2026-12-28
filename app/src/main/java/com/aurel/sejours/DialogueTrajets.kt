@@ -221,6 +221,8 @@ class DialogueTrajets(
         i.putExtra(TrajetPickerActivity.EXTRA_FROM_LAT, p1.lat)
         i.putExtra(TrajetPickerActivity.EXTRA_FROM_LON, p1.lon)
         i.putExtra(TrajetPickerActivity.EXTRA_FROM_HEURE, heureDep)
+        i.putExtra(TrajetPickerActivity.EXTRA_FROM_LABEL, p1.label)
+        i.putExtra(TrajetPickerActivity.EXTRA_TO_LABEL, p2.label)
         activity.startActivity(i)
     }
 

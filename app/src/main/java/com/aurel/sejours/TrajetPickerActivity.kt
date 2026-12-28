@@ -30,6 +30,8 @@ class TrajetPickerActivity : AppCompatActivity() {
         const val EXTRA_FROM_LAT = "fromLat"
         const val EXTRA_FROM_LON = "fromLon"
         const val EXTRA_FROM_HEURE = "fromHeure"
+        const val EXTRA_FROM_LABEL = "fromLabel"
+        const val EXTRA_TO_LABEL = "toLabel"
         const val EXTRA_TRACE_ID = "traceId"
     }
 
@@ -40,6 +42,8 @@ class TrajetPickerActivity : AppCompatActivity() {
     private var fromLon = 0.0
     private var toLat = 0.0
     private var toLon = 0.0
+    private var fromLabel: String? = null
+    private var toLabel: String? = null
     private val maps = ArrayList<MapView>()
 
     private val mutedColor by lazy { couleur(android.R.attr.textColorSecondary) }
@@ -59,6 +63,8 @@ class TrajetPickerActivity : AppCompatActivity() {
         fromHeure = intent.getStringExtra(EXTRA_FROM_HEURE)
         fromLat = intent.getDoubleExtra(EXTRA_FROM_LAT, 0.0)
         fromLon = intent.getDoubleExtra(EXTRA_FROM_LON, 0.0)
+        fromLabel = intent.getStringExtra(EXTRA_FROM_LABEL)
+        toLabel = intent.getStringExtra(EXTRA_TO_LABEL)
         val raw = rawFile?.let { f ->
             try {
                 java.io.File(f).takeIf { it.exists() }?.readText()
@@ -139,6 +145,13 @@ class TrajetPickerActivity : AppCompatActivity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    /** Numéro d'étape lu dans le libellé du point (« 3. Nom »), sinon null. */
+    private fun numLabel(label: String?): Int? =
+        label?.let { Regex("^\\s*(\\d+)\\s*\\.").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+
+    /** Le libellé du point commence par l'emoji hôtel. */
+    private fun estHotelLabel(label: String?) = label?.trim()?.startsWith("🏨") == true
+
     private fun note(t: String, size: Float): TextView = TextView(this).apply {
         text = t
         textSize = size
@@ -170,6 +183,11 @@ class TrajetPickerActivity : AppCompatActivity() {
         val geo = Trajets.geoItineraire(raw, k).map { GeoPoint(it[0], it[1]) }
         val de = GeoPoint(fromLat, fromLon)
         val arr = GeoPoint(toLat, toLon)
+        // Contenu des bulles d'extrémité : numéro d'étape ou hôtel (jamais vide).
+        val numFrom = numLabel(fromLabel)
+        val hotelFrom = estHotelLabel(fromLabel)
+        val numTo = numLabel(toLabel)
+        val hotelTo = estHotelLabel(toLabel)
         val holder = com.google.android.material.card.MaterialCardView(this).apply {
             radius = dp(12).toFloat()
             cardElevation = 0f
@@ -183,7 +201,9 @@ class TrajetPickerActivity : AppCompatActivity() {
         }
         val (cadreCarte, map) = MiniCarte.nouvelle(this, 170, surPleinEcran = {
             MiniCarte.pleinEcran(this, "Itinéraire n°${k + 1}") { m ->
-                MiniCarte.tracer(m, geo, de, arr)
+                MiniCarte.tracer(m, geo)
+                m.overlays.addAll(MiniCarte.marqueursExtremite(m, de, numFrom, hotelFrom))
+                m.overlays.addAll(MiniCarte.marqueursExtremite(m, arr, numTo, hotelTo))
                 if (geo.size >= 2) MiniCarte.zoomApresMesure(m, geo)
                 else MiniCarte.centreApresMesure(m, de)
             }
@@ -191,7 +211,9 @@ class TrajetPickerActivity : AppCompatActivity() {
         holder.addView(cadreCarte)
         block.addView(holder)
         maps.add(map)
-        MiniCarte.tracer(map, geo, de, arr)
+        MiniCarte.tracer(map, geo)
+        map.overlays.addAll(MiniCarte.marqueursExtremite(map, de, numFrom, hotelFrom))
+        map.overlays.addAll(MiniCarte.marqueursExtremite(map, arr, numTo, hotelTo))
         if (geo.size >= 2) MiniCarte.zoomApresMesure(map, geo)
         else MiniCarte.centreApresMesure(map, de)
 
