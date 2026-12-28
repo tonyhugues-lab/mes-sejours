@@ -16,6 +16,7 @@ import com.aurel.sejours.data.Sejour
 import com.aurel.sejours.databinding.ActivityMainBinding
 import com.aurel.sejours.databinding.ItemSejourBinding
 import com.aurel.sejours.util.Dates
+import com.aurel.sejours.util.decoderEchantillonne
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
 
@@ -49,7 +50,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        db = Db(this)
+        db = Db.of(this)
         setSupportActionBar(binding.toolbar)
         UpdateChecker.verifier(this)
 
@@ -163,10 +164,9 @@ class MainActivity : AppCompatActivity() {
             // Cover : image du séjour si présente, sinon dégradé de repli.
             val f = s.couverture?.let { java.io.File(it) }?.takeIf { it.exists() }
             if (f != null) {
-                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
-                b.imgCouverture.setImageBitmap(
-                    android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
-                )
+                // Downsampling : vignette de carte, la pleine résolution
+                // n'apporte rien à l'affichage.
+                b.imgCouverture.setImageBitmap(decoderEchantillonne(f.absolutePath))
                 b.imgCouverture.visibility = View.VISIBLE
                 b.viewFallback.visibility = View.GONE
             } else {

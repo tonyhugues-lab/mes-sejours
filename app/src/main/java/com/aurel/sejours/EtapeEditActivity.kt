@@ -67,7 +67,7 @@ class EtapeEditActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityEtapeEditBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        db = Db(this)
+        db = Db.of(this)
         setSupportActionBar(binding.toolbar)
         binding.toolbar.setNavigationOnClickListener { finish() }
 

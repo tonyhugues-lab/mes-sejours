@@ -36,7 +36,7 @@ class TrajetDetailActivity : AppCompatActivity() {
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
         binding.toolbar.setNavigationOnClickListener { finish() }
-        db = Db(this)
+        db = Db.of(this)
 
         etapeId = intent.getLongExtra(EXTRA_ETAPE_ID, -1L)
         val e = db.etape(etapeId)

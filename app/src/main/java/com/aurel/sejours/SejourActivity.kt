@@ -23,6 +23,7 @@ import com.aurel.sejours.databinding.ActivitySejourBinding
 import com.aurel.sejours.databinding.ItemDocumentBinding
 import com.aurel.sejours.databinding.ItemJourneeBinding
 import com.aurel.sejours.util.Dates
+import com.aurel.sejours.util.decoderEchantillonne
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.Dispatchers
@@ -68,7 +69,7 @@ class SejourActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivitySejourBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        db = Db(this)
+        db = Db.of(this)
         setSupportActionBar(binding.toolbar)
         binding.toolbar.setNavigationOnClickListener { finish() }
         sejourId = intent.getLongExtra(EXTRA_SEJOUR_ID, -1)
@@ -440,10 +441,9 @@ class SejourActivity : AppCompatActivity() {
             // (la cover du séjour ne sert PAS aux journées)
             val f = j.couverture?.let { File(it) }?.takeIf { it.exists() }
             if (f != null) {
-                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
-                b.imgCouverture.setImageBitmap(
-                    android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
-                )
+                // Downsampling : vignette de carte, la pleine résolution
+                // n'apporte rien à l'affichage.
+                b.imgCouverture.setImageBitmap(decoderEchantillonne(f.absolutePath))
                 b.imgCouverture.visibility = View.VISIBLE
                 b.viewFallback.visibility = View.GONE
             } else {

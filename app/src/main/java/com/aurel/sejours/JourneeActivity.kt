@@ -21,6 +21,7 @@ import com.aurel.sejours.databinding.ActivityJourneeBinding
 import com.aurel.sejours.databinding.ItemEtapeBinding
 import com.aurel.sejours.databinding.ItemEtapeTrajetBinding
 import com.aurel.sejours.util.Dates
+import com.aurel.sejours.util.decoderEchantillonne
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -85,7 +86,7 @@ class JourneeActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityJourneeBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        db = Db(this)
+        db = Db.of(this)
         setSupportActionBar(binding.toolbar)
         binding.toolbar.setNavigationOnClickListener { finish() }
 
@@ -226,8 +227,9 @@ class JourneeActivity : AppCompatActivity() {
         val f = j?.couverture?.let { java.io.File(it) }
         couverturePresente = f != null && f.exists()
         if (f != null && f.exists()) {
-            binding.imgCouverture.setImageBitmap(
-                android.graphics.BitmapFactory.decodeFile(f.absolutePath))
+            // Downsampling : la couverture s'affiche en 180 dp de haut,
+            // inutile de décoder la photo pleine résolution.
+            binding.imgCouverture.setImageBitmap(decoderEchantillonne(f.absolutePath))
             binding.imgCouverture.visibility = View.VISIBLE
         } else {
             binding.imgCouverture.visibility = View.GONE

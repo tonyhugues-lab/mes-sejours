@@ -50,7 +50,7 @@ class TrajetPickerActivity : AppCompatActivity() {
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
         binding.toolbar.setNavigationOnClickListener { finish() }
-        db = Db(this)
+        db = Db.of(this)
 
         val rawFile = intent.getStringExtra(EXTRA_RAW_FILE)
         val journeeId = intent.getLongExtra(EXTRA_JOURNEE_ID, -1L)

@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import com.aurel.sejours.util.decoderEchantillonne
 
 /**
  * Visionneuse plein écran d'une image jointe à un document :
@@ -47,7 +48,9 @@ class ImageViewerActivity : AppCompatActivity() {
             )?.use { pfd ->
                 BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor)
             }
-            else -> BitmapFactory.decodeFile(path)
+            // Downsampling : borné à 2048 px, le surplus de résolution ne
+            // sert à rien à l'écran (le zoom peut toujours agrandir).
+            else -> decoderEchantillonne(path)
         }
         if (bmp == null) {
             finish()

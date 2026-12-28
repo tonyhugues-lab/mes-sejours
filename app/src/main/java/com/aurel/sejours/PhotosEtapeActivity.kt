@@ -33,7 +33,7 @@ class PhotosEtapeActivity : AppCompatActivity() {
             demandePermLocation.launch(Galerie.PERM_LOCATION)
         }
         val etapeId = intent.getLongExtra(EXTRA_ETAPE_ID, -1)
-        val db = Db(this)
+        val db = Db.of(this)
         val etape = db.etape(etapeId)
         val jour = etape?.journeeId?.let { db.journee(it) }
         val photos = if (etape != null && jour != null)

@@ -732,4 +732,30 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
             DebugLog.e("CARTE", "suppression trace impossible", ex)
         }
     }
+
+    companion object {
+        private var instance: Db? = null
+        private var appContexte: Context? = null
+
+        /**
+         * Retourne l'instance unique de [Db] pour l'application donnée.
+         *
+         * La clé est le contexte application : en production il n'y en a
+         * qu'un, donc tous les appelants partagent le même helper (et la
+         * même connexion SQLite). Sous Robolectric, chaque test possède sa
+         * propre Application : si l'application courante diffère de celle
+         * stockée, une nouvelle instance est créée.
+         */
+        fun of(context: Context): Db {
+            val app = context.applicationContext
+            synchronized(this) {
+                val courante = instance
+                if (courante != null && appContexte === app) return courante
+                return Db(app).also {
+                    instance = it
+                    appContexte = app
+                }
+            }
+        }
+    }
 }

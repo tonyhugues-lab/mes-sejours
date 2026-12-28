@@ -56,7 +56,7 @@ class SejourEditActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivitySejourEditBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        db = Db(this)
+        db = Db.of(this)
         setSupportActionBar(binding.toolbar)
         binding.toolbar.setNavigationOnClickListener { finish() }
 
@@ -204,7 +204,7 @@ class SejourEditActivity : AppCompatActivity() {
                 .show()
             return
         }
-        val zone = OfflineCarte.zoneDePoints(Db(this).pointsDuSejour(sejourId))
+        val zone = OfflineCarte.zoneDePoints(Db.of(this).pointsDuSejour(sejourId))
         if (zone == null) {
             toast("Aucun point GPS dans ce séjour : zone à télécharger impossible à calculer")
             return
