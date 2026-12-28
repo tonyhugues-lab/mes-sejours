@@ -179,9 +179,8 @@ class TrajetPickerActivity : AppCompatActivity() {
             lp.topMargin = dp(12)
             layoutParams = lp
         }
-        val map = MiniCarte.nouvelle(this, 170)
-        holder.addView(map, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(170)))
+        val (cadreCarte, map) = MiniCarte.nouvelle(this, 170)
+        holder.addView(cadreCarte)
         block.addView(holder)
         maps.add(map)
         val de = GeoPoint(fromLat, fromLon)

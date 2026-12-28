@@ -14,6 +14,24 @@ object DebugLog {
     private val lines = ArrayList<String>()
     private val lock = Any()
     private val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.FRANCE)
+    private var fichier: java.io.File? = null
+
+    /** Ouvre le journal fichier (survit aux relancements) et recharge l'historique. */
+    fun init(context: android.content.Context) {
+        synchronized(lock) {
+            if (fichier != null) return
+            val f = java.io.File(context.filesDir, "journal-debug.log")
+            fichier = f
+            try {
+                if (f.exists()) {
+                    val tout = f.readLines()
+                    if (tout.size > MAX) lines.addAll(tout.takeLast(MAX)) else lines.addAll(tout)
+                }
+            } catch (ex: Exception) {
+                // journal fichier illisible : on repart de zéro
+            }
+        }
+    }
 
     fun i(tag: String, msg: String) = add("I", tag, msg, null)
 
@@ -32,12 +50,30 @@ object DebugLog {
             }
             lines.add(sb.toString())
             while (lines.size > MAX) lines.removeAt(0)
+            ecrireFichier(sb.toString())
+        }
+    }
+
+    /** Écrit la ligne dans le journal fichier (append) : survit aux relancements. */
+    private fun ecrireFichier(ligne: String) {
+        val f = fichier ?: return
+        try {
+            f.appendText(ligne + "\n")
+        } catch (ex: Exception) {
+            // fichier inaccessible : le journal reste en mémoire seulement
         }
     }
 
     fun text(): String = synchronized(lock) { lines.joinToString("\n") }
 
     fun clear() {
-        synchronized(lock) { lines.clear() }
+        synchronized(lock) {
+            lines.clear()
+            try {
+                fichier?.writeText("")
+            } catch (ex: Exception) {
+                // fichier inaccessible : mémoire vidée quand même
+            }
+        }
     }
 }

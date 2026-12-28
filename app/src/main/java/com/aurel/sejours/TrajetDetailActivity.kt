@@ -48,7 +48,11 @@ class TrajetDetailActivity : AppCompatActivity() {
         OfflineCarte.brancher(this, binding.map)
         binding.map.setMultiTouchControls(true) // zoom au pincement
         binding.map.setBuiltInZoomControls(false) // boutons personnalisés
-        MiniCarte.BoutonsZoom.ajouter(binding.map)
+        MiniCarte.envelopper(binding.map)
+        // Centre immédiat : osmdroid se met en page avant le cadrage du tracé
+        // (post-mise en page) ; sans centre, la première mise en page plante.
+        binding.map.controller.setCenter(GeoPoint(e.lat ?: 46.6, e.lon ?: 2.4))
+        binding.map.controller.setZoom(if (e.lat != null) 13.0 else 5.0)
 
         var json: JSONObject? = null
         try {

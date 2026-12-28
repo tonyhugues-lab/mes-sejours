@@ -15,6 +15,7 @@ class App : Application() {
         cfg.osmdroidBasePath = File(filesDir, "osmdroid")
         cfg.osmdroidTileCache = File(cacheDir, "tiles")
         AppThemes.appliquer(this, AppThemes.lire(this))
+        DebugLog.init(this)
         DebugLog.i("App", "démarrage de l'application")
         val precedent = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

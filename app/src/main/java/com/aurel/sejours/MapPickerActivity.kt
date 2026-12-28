@@ -45,7 +45,7 @@ class MapPickerActivity : AppCompatActivity() {
         OfflineCarte.brancher(this, binding.map)
         binding.map.setMultiTouchControls(true)
         binding.map.setBuiltInZoomControls(false) // boutons personnalisés
-        MiniCarte.BoutonsZoom.ajouter(binding.map)
+        MiniCarte.envelopper(binding.map)
 
         val lat0 = intent.getDoubleExtra("lat", Double.NaN)
         val lon0 = intent.getDoubleExtra("lon", Double.NaN)
@@ -76,6 +76,10 @@ class MapPickerActivity : AppCompatActivity() {
             m.title = p.third
             binding.map.overlays.add(m)
         }
+        // Centre par défaut immédiat : osmdroid ne doit pas se mettre en page
+        // sans centre (le cadrage post-mise en page suivra).
+        binding.map.controller.setCenter(GeoPoint(46.6, 2.4))
+        binding.map.controller.setZoom(5.0)
         if (!lat0.isNaN() && !lon0.isNaN()) {
             binding.map.controller.setCenter(GeoPoint(lat0, lon0))
             binding.map.controller.setZoom(14.0)

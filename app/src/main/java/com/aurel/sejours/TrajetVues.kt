@@ -235,62 +235,85 @@ object BilletViews {
 /** Mini-carte osmdroid : tracé + pastilles + zoom après mesure. */
 object MiniCarte {
 
-    /** Boutons +/- ronds personnalisés en bas à droite d'une carte osmdroid. */
-    object BoutonsZoom {
-
-        fun ajouter(map: MapView, tailleDp: Float = 40f, margeDp: Float = 12f) {
-            val ctx = map.context
-            fun px(v: Float) = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
-            val pile = LinearLayout(ctx)
-            pile.orientation = LinearLayout.VERTICAL
-            val m = px(margeDp)
-            pile.layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = Gravity.BOTTOM or Gravity.END
-                setMargins(m, m, m, m)
-            }
-            val tvPlus = bouton(ctx, "＋", px(tailleDp), 0)
-            val tvMoins = bouton(ctx, "－", px(tailleDp), px(6f))
-            tvPlus.setOnClickListener { map.controller.zoomIn() }
-            tvMoins.setOnClickListener { map.controller.zoomOut() }
-            pile.addView(tvPlus)
-            pile.addView(tvMoins)
-            map.addView(pile)
+    /** Boutons +/- ronds personnalisés en bas à droite d'une carte osmdroid.
+     *  La carte est encaissée dans un FrameLayout : osmdroid traite tout enfant
+     *  direct du MapView comme une surcouche géolocalisée (LayoutParams avec
+     *  geoPoint nul → NPE à la première mise en page). Renvoie l'enveloppe à
+     *  placer dans l'arbre. */
+    fun envelopper(map: MapView, tailleDp: Float = 40f, margeDp: Float = 12f): android.widget.FrameLayout {
+        val ctx = map.context
+        val wrapper = android.widget.FrameLayout(ctx)
+        val parent = map.parent as? android.view.ViewGroup
+        if (parent != null) {
+            val idx = parent.indexOfChild(map)
+            wrapper.layoutParams = map.layoutParams
+            parent.removeView(map)
+            parent.addView(wrapper, idx)
         }
-
-        private fun bouton(ctx: Context, texte: String, taille: Int, margeHaut: Int): TextView =
-            TextView(ctx).apply {
-                text = texte
-                setBackgroundResource(R.drawable.bg_zoom_btn)
-                setTextColor(Color.WHITE)
-                textSize = 18f
-                setTypeface(typeface, Typeface.BOLD)
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(taille, taille).apply {
-                    if (margeHaut > 0) topMargin = margeHaut
-                }
-            }
+        map.layoutParams = android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+        )
+        wrapper.addView(map)
+        wrapper.addView(pileBoutons(ctx, map, tailleDp, margeDp))
+        return wrapper
     }
 
-    fun nouvelle(context: Context, hauteurDp: Int): MapView {
+    private fun pileBoutons(ctx: Context, map: MapView, tailleDp: Float, margeDp: Float): LinearLayout {
+        fun px(v: Float) = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
+        val pile = LinearLayout(ctx)
+        pile.orientation = LinearLayout.VERTICAL
+        val m = px(margeDp)
+        pile.layoutParams = android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.END
+            setMargins(m, m, m, m)
+        }
+        val tvPlus = bouton(ctx, "＋", px(tailleDp), 0)
+        val tvMoins = bouton(ctx, "－", px(tailleDp), px(6f))
+        tvPlus.setOnClickListener { map.controller.zoomIn() }
+        tvMoins.setOnClickListener { map.controller.zoomOut() }
+        pile.addView(tvPlus)
+        pile.addView(tvMoins)
+        return pile
+    }
+
+    private fun bouton(ctx: Context, texte: String, taille: Int, margeHaut: Int): TextView =
+        TextView(ctx).apply {
+            text = texte
+            setBackgroundResource(R.drawable.bg_zoom_btn)
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(taille, taille).apply {
+                if (margeHaut > 0) topMargin = margeHaut
+            }
+        }
+
+    /** Mini-carte encaissée dans son enveloppe : (conteneur à placer, carte). */
+    fun nouvelle(context: Context, hauteurDp: Int): Pair<android.widget.FrameLayout, MapView> {
         val m = MapView(context)
         OfflineCarte.brancher(context, m)
         m.setBuiltInZoomControls(false) // boutons personnalisés ci-dessous
         // Zoom au pincement même quand la carte est dans un défilement.
         m.setMultiTouchControls(true)
-        BoutonsZoom.ajouter(m, 28f, 6f)
+        // Centre immédiat : osmdroid se met en page avant tout cadrage ultérieur.
+        m.controller.setCenter(GeoPoint(46.6, 2.4))
+        m.controller.setZoom(5.0)
         m.setOnTouchListener { v, _ ->
             (v.parent as? android.view.ViewGroup)?.requestDisallowInterceptTouchEvent(true)
             false
         }
+        val wrapper = envelopper(m, 28f, 6f)
         val lp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, BilletViews.dp(context, hauteurDp)
         )
         lp.topMargin = BilletViews.dp(context, 10)
-        m.layoutParams = lp
-        return m
+        wrapper.layoutParams = lp
+        return wrapper to m
     }
 
     fun pastille(map: MapView, g: GeoPoint): Marker {
