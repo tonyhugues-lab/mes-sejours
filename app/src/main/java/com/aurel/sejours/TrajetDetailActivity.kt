@@ -155,33 +155,20 @@ class TrajetDetailActivity : AppCompatActivity() {
                 val p = ptsLegs[i].firstOrNull() ?: continue
                 if (debut != null && proche(p, debut)) continue
                 if (fin != null && proche(p, fin)) continue
-                val leg = jl.getJSONObject(i)
-                marqueurs.add(
-                    MiniCarte.pastilleNumero(
-                        map, p, i + 1,
-                        BilletViews.couleurMode(leg.optString("mode", ""))
-                    )
-                )
+                marqueurs.add(MiniCarte.pastilleNumero(map, p, i + 1))
             }
             map.overlays.addAll(marqueurs) // au-dessus des polylignes
 
             // Départ : icône correspondant à la carte journée (hôtel, numéro d'étape).
-            val teal = 0xFF00796B.toInt()
             debut?.let { d ->
                 val estHotel = hotel != null && proche(d, GeoPoint(hotel.lat!!, hotel.lon!!))
                 val num = numeroEtape(d)
                 val ajouts = ArrayList<Marker>()
                 if (num == null && !estHotel) {
                     // Point inconnu : pastille numérotée du 1er leg.
-                    val leg0 = jl.getJSONObject(0)
-                    ajouts.add(
-                        MiniCarte.pastilleNumero(
-                            map, d, 1,
-                            BilletViews.couleurMode(leg0.optString("mode", ""))
-                        )
-                    )
+                    ajouts.add(MiniCarte.pastilleNumero(map, d, 1))
                 } else {
-                    if (num != null) ajouts.add(MiniCarte.pastilleNumero(map, d, num, teal))
+                    if (num != null) ajouts.add(MiniCarte.pastilleNumero(map, d, num))
                     if (estHotel) ajouts.add(iconeHotel(d))
                 }
                 map.overlays.addAll(ajouts)
@@ -189,7 +176,7 @@ class TrajetDetailActivity : AppCompatActivity() {
             // Arrivée : numéro d'étape (ou dernier leg) + icône hôtel le cas échéant.
             fin?.let { f ->
                 val ajouts = ArrayList<Marker>()
-                ajouts.add(MiniCarte.pastilleNumero(map, f, numeroEtape(f) ?: jl.length(), teal))
+                ajouts.add(MiniCarte.pastilleNumero(map, f, numeroEtape(f) ?: jl.length()))
                 if (hotel != null && proche(f, GeoPoint(hotel.lat!!, hotel.lon!!))) {
                     ajouts.add(iconeHotel(f))
                 }

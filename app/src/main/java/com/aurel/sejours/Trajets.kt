@@ -129,31 +129,58 @@ object Trajets {
         return sb.toString()
     }
 
+    /** Hôtes OSRM essayés dans l'ordre pour les trajets à pied. */
+    private val osrmHosts = listOf(
+        "https://routing.openstreetmap.de/routed-foot/route/v1/foot",
+        "https://router.project-osrm.org/route/v1/foot"
+    )
+
+    /** Nom simple de la dernière erreur OSRM rencontrée (pour le message
+     *  d'indisponibilité de [piedMessage], qui cite la cause). */
+    private var derniereErreurOsrm = "inconnue"
+
+    /**
+     * Requête OSRM unique : boucle sur [osrmHosts] et renvoie le premier
+     * « routes[0] » lisible en JSON, ou null si tous les hôtes échouent.
+     * `overview=true` demande la géométrie complète (geojson), false
+     * uniquement durée/distance.
+     */
+    private fun osrmRoute(
+        flat: Double, flon: Double, tlat: Double, tlon: Double,
+        overview: Boolean
+    ): JSONObject? {
+        val ov = if (overview) "full&geometries=geojson" else "false"
+        for (h in osrmHosts) {
+            try {
+                val u = "$h/$flon,$flat;$tlon,$tlat?overview=$ov"
+                val j = JSONObject(httpGet(u))
+                return j.getJSONArray("routes").getJSONObject(0)
+            } catch (e: Exception) {
+                derniereErreurOsrm = e.javaClass.simpleName
+                DebugLog.e("TRAJETS", "osrmRoute via $h échoué", e)
+            }
+        }
+        return null
+    }
+
     /** Itinéraire à pied OSRM (géométrie + minutes), null si indisponible. */
     private fun osrmFootSync(
         flat: Double, flon: Double, tlat: Double, tlon: Double
     ): Pair<List<DoubleArray>, Int>? {
-        val hosts = listOf(
-            "https://routing.openstreetmap.de/routed-foot/route/v1/foot",
-            "https://router.project-osrm.org/route/v1/foot"
-        )
-        for (h in hosts) {
-            try {
-                val r = JSONObject(httpGet("$h/$flon,$flat;$tlon,$tlat?overview=full&geometries=geojson"))
-                val route = r.getJSONArray("routes").getJSONObject(0)
-                val min = (route.getDouble("duration") / 60).toInt()
-                val coords = route.getJSONObject("geometry").getJSONArray("coordinates")
-                val geo = ArrayList<DoubleArray>()
-                for (i in 0 until coords.length()) {
-                    val c = coords.getJSONArray(i)
-                    geo.add(doubleArrayOf(c.getDouble(1), c.getDouble(0)))
-                }
-                if (geo.isNotEmpty()) return geo to min
-            } catch (ex: Exception) {
-                DebugLog.e("TRAJETS", "osrmFootSync via $h échoué", ex)
+        val route = osrmRoute(flat, flon, tlat, tlon, overview = true) ?: return null
+        return try {
+            val min = (route.getDouble("duration") / 60).toInt()
+            val coords = route.getJSONObject("geometry").getJSONArray("coordinates")
+            val geo = ArrayList<DoubleArray>()
+            for (i in 0 until coords.length()) {
+                val c = coords.getJSONArray(i)
+                geo.add(doubleArrayOf(c.getDouble(1), c.getDouble(0)))
             }
+            if (geo.isNotEmpty()) geo to min else null
+        } catch (ex: Exception) {
+            DebugLog.e("TRAJETS", "osrmFootSync : réponse OSRM illisible", ex)
+            null
         }
-        return null
     }
 
     private fun isoLocal(dateIso: String, hhmm: String, offset: String): String =
@@ -375,26 +402,16 @@ object Trajets {
      * l'appellent directement avec le faux HTTP [httpGet].
      */
     fun piedMessage(flat: Double, flon: Double, tlat: Double, tlon: Double): String {
-        val hosts = listOf(
-            "https://routing.openstreetmap.de/routed-foot/route/v1/foot/",
-            "https://router.project-osrm.org/route/v1/foot/"
-        )
-        var derniere = "inconnue"
-        for (h in hosts) {
-            try {
-                DebugLog.i("TRAJETS", "pied : essai via $h")
-                val u = h + "$flon,$flat;$tlon,$tlat?overview=false"
-                val j = JSONObject(httpGet(u))
-                val r = j.getJSONArray("routes").getJSONObject(0)
-                val min = (r.getDouble("duration") / 60).toInt()
-                val km = r.getDouble("distance") / 1000
-                return "🚶 À pied : ≈ $min min · " + String.format(Locale.ROOT, "%.1f", km) + " km"
-            } catch (e: Exception) {
-                derniere = e.javaClass.simpleName
-                DebugLog.e("TRAJETS", "pied : échec via $h", e)
-            }
+        val route = osrmRoute(flat, flon, tlat, tlon, overview = false)
+            ?: return "🚶 À pied : calcul indisponible ($derniereErreurOsrm)"
+        return try {
+            val min = (route.getDouble("duration") / 60).toInt()
+            val km = route.getDouble("distance") / 1000
+            "🚶 À pied : ≈ $min min · " + String.format(Locale.ROOT, "%.1f", km) + " km"
+        } catch (e: Exception) {
+            DebugLog.e("TRAJETS", "pied : réponse OSRM illisible", e)
+            "🚶 À pied : calcul indisponible (${e.javaClass.simpleName})"
         }
-        return "🚶 À pied : calcul indisponible ($derniere)"
     }
 
     /** Convertit "HH:mm" en minutes ; null si invalide. */

@@ -233,6 +233,35 @@ class TrajetsTest {
         assertTrue(msg.contains("calcul indisponible"))
     }
 
+    @Test
+    fun piedMessageReplieSurLeSecondHoteOsrm() {
+        // Premier hôte OSRM en panne : le repli sur router.project-osrm.org
+        // doit produire le message « À pied » normal.
+        Trajets.httpGet = { url ->
+            when {
+                url.contains("routing.openstreetmap.de") -> throw IOException("503 hôte 1")
+                url.contains("router.project-osrm.org") -> osrmOk
+                else -> throw IOException("faux http : URL inattendue $url")
+            }
+        }
+        val msg = Trajets.piedMessage(45.9, 6.1, 45.93, 6.15)
+        assertTrue(msg.startsWith("🚶 À pied : ≈ 20 min"))
+        assertTrue(msg.contains("1.0 km"))
+    }
+
+    @Test
+    fun piedMessageIndisponibleSiLesDeuxHotesEchouent() {
+        // Les deux hôtes OSRM tombent en panne : message d'indisponibilité.
+        Trajets.httpGet = { url ->
+            if (url.contains("routing.openstreetmap.de") ||
+                url.contains("router.project-osrm.org")
+            ) throw IOException("503")
+            throw IOException("faux http : URL inattendue $url")
+        }
+        val msg = Trajets.piedMessage(45.9, 6.1, 45.93, 6.15)
+        assertTrue(msg.contains("calcul indisponible"))
+    }
+
     // ------------------------------------------------------------- repli zone non couverte
 
     @Test

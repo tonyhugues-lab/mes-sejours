@@ -13,6 +13,7 @@ import com.aurel.sejours.data.Etape
 import com.aurel.sejours.data.Journee
 import com.aurel.sejours.data.Sejour
 import com.aurel.sejours.util.Dates
+import com.aurel.sejours.util.Icons
 import org.json.JSONArray
 import org.json.JSONObject
 import org.osmdroid.util.BoundingBox
@@ -217,28 +218,10 @@ class CarteJournee(
         }
     }
 
-    /** Icône ronde teal avec un numéro blanc : marqueur d'étape numéroté. */
-    private fun iconeNumero(n: Int, grosse: Boolean = false): Drawable {
-        val d = resources.displayMetrics.density
-        val size = ((if (grosse) 46 else 34) * d).toInt()
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = Color.WHITE
-        c.drawCircle(size / 2f, size / 2f, size / 2f - d, p)
-        p.color = Color.parseColor("#00796B")
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 2 * d
-        c.drawCircle(size / 2f, size / 2f, size / 2f - 2 * d, p)
-        p.style = Paint.Style.FILL
-        p.color = Color.parseColor("#00796B")
-        p.textAlign = Paint.Align.CENTER
-        p.textSize = (if (grosse) 20 else 15) * d
-        p.typeface = Typeface.DEFAULT_BOLD
-        val ty = size / 2f - (p.descent() + p.ascent()) / 2
-        c.drawText(n.toString(), size / 2f, ty, p)
-        return BitmapDrawable(resources, bmp)
-    }
+    /** Icône ronde teal avec un numéro blanc : marqueur d'étape numéroté
+     *  (délègue au helper partagé [Icons]). */
+    private fun iconeNumero(n: Int, grosse: Boolean = false): Drawable =
+        Icons.numero(map.context, n, grosse)
 
     /** Icône ronde avec un emoji centré : marqueur hôtel, transport… */
     private fun iconeEmoji(emoji: String): Drawable {

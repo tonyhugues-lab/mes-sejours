@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.aurel.sejours.util.Icons
 import org.json.JSONObject
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
@@ -393,12 +394,12 @@ object MiniCarte {
         }
     }
 
-    /** Pastille numérotée (numéro d'étape du trajet sur la carte). */
-    fun pastilleNumero(map: MapView, g: GeoPoint, num: Int, couleur: Int): Marker {
-        val s = BilletViews.dp(map.context, 26)
+    /** Pastille numérotée (numéro d'étape du trajet sur la carte) :
+     *  délègue au helper partagé [Icons]. */
+    fun pastilleNumero(map: MapView, g: GeoPoint, num: Int): Marker {
         return Marker(map).apply {
             setPosition(g)
-            setIcon(NumIcon(num, couleur, s))
+            setIcon(Icons.numero(map.context, num))
         }
     }
 
@@ -468,33 +469,4 @@ object MiniCarte {
                 }
             })
     }
-}
-
-/** Icône ronde colorée avec un numéro au centre. */
-private class NumIcon(
-    private val num: Int, private val couleur: Int, private val taillePx: Int
-) : android.graphics.drawable.Drawable() {
-    override fun draw(canvas: android.graphics.Canvas) {
-        val b = bounds
-        val cx = b.exactCenterX()
-        val cy = b.exactCenterY()
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        val epaisseur = taillePx / 11f
-        paint.color = couleur
-        canvas.drawCircle(cx, cy, taillePx / 2f, paint)
-        paint.color = 0xFFFFFFFF.toInt()
-        paint.style = android.graphics.Paint.Style.STROKE
-        paint.strokeWidth = epaisseur
-        canvas.drawCircle(cx, cy, (taillePx - epaisseur) / 2f, paint)
-        paint.style = android.graphics.Paint.Style.FILL
-        paint.textSize = taillePx * 0.52f
-        paint.textAlign = android.graphics.Paint.Align.CENTER
-        paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        val fm = paint.fontMetrics
-        canvas.drawText(num.toString(), cx, cy - (fm.ascent + fm.descent) / 2f, paint)
-    }
-
-    override fun setAlpha(alpha: Int) {}
-    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
-    override fun getOpacity(): Int = android.graphics.PixelFormat.OPAQUE
 }
