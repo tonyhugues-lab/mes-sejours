@@ -236,8 +236,6 @@ object MiniCarte {
     fun nouvelle(context: Context, hauteurDp: Int): MapView {
         val m = MapView(context)
         OfflineCarte.brancher(context, m)
-        // Pas de boutons +/- osmdroid par défaut (zoom au pincement).
-        m.setBuiltInZoomControls(false)
         // Zoom au pincement même quand la carte est dans un défilement.
         m.setMultiTouchControls(true)
         m.setOnTouchListener { v, _ ->
