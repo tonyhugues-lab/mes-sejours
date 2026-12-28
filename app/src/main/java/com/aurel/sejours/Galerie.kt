@@ -3,11 +3,16 @@ package com.aurel.sejours
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Photo de la galerie : URI MediaStore + GPS + nom. */
 data class PhotoGalerie(val uri: String, val lat: Double, val lon: Double, val nom: String)
@@ -19,8 +24,19 @@ data class PhotoGalerie(val uri: String, val lat: Double, val lon: Double, val n
  */
 object Galerie {
 
+    private const val TAG = "Galerie"
+
     /** Rayon (m) autour d'une étape pour qu'une photo soit considérée comme correspondante. */
     const val RAYON_M = 1000.0
+
+    /** Permission nécessaire pour lire le GPS EXIF des photos (Android 10+). */
+    const val PERM_LOCATION = Manifest.permission.ACCESS_MEDIA_LOCATION
+
+    /** GPS EXIF lisible : pas de redaction avant Android 10, sinon ACCESS_MEDIA_LOCATION requis. */
+    fun locationAccordee(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 29 ||
+            ContextCompat.checkSelfPermission(context, PERM_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
 
     fun permission(context: Context): String =
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES
@@ -32,12 +48,17 @@ object Galerie {
 
     /** Photos du jour [journeeDate] (yyyy-MM-dd, heure locale), avec GPS. */
     fun photosDuJour(context: Context, journeeDate: String): List<PhotoGalerie> {
-        if (!permissionAccordee(context)) return emptyList()
         val (debut, fin) = bornesJour(journeeDate)
+        if (!permissionAccordee(context)) {
+            DebugLog.i(TAG, "journée $journeeDate : permission photos refusée → pas de recherche")
+            return emptyList()
+        }
+        DebugLog.i(TAG, "journée $journeeDate : requête MediaStore du ${fmtMs(debut)} au ${fmtMs(fin)}")
         val out = ArrayList<PhotoGalerie>()
         val projection = arrayOf(
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.DATE_TAKEN,
             MediaStore.Images.Media.LATITUDE,
             MediaStore.Images.Media.LONGITUDE
         )
@@ -45,9 +66,7 @@ object Galerie {
             "${MediaStore.Images.Media.DATE_TAKEN} <= ?) OR " +
             "(${MediaStore.Images.Media.DATE_TAKEN} IS NULL AND " +
             "${MediaStore.Images.Media.DATE_MODIFIED} >= ? AND " +
-            "${MediaStore.Images.Media.DATE_MODIFIED} <= ?) AND " +
-            "${MediaStore.Images.Media.LATITUDE} IS NOT NULL AND " +
-            "${MediaStore.Images.Media.LONGITUDE} IS NOT NULL"
+            "${MediaStore.Images.Media.DATE_MODIFIED} <= ?)"
         context.contentResolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             projection, selection,
@@ -56,22 +75,65 @@ object Galerie {
         )?.use { c ->
             val iId = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
             val iNom = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+            val iDate = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
             val iLat = c.getColumnIndexOrThrow(MediaStore.Images.Media.LATITUDE)
             val iLon = c.getColumnIndexOrThrow(MediaStore.Images.Media.LONGITUDE)
+            var scanned = 0
             while (c.moveToNext()) {
+                scanned++
                 val id = c.getLong(iId)
-                val uri = Uri.withAppendedPath(
+                val nom = c.getString(iNom) ?: "photo"
+                val date = if (c.isNull(iDate)) "date inconnue" else fmtMs(c.getLong(iDate))
+                val uriStr = Uri.withAppendedPath(
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toString()
                 ).toString()
-                out.add(
-                    PhotoGalerie(
-                        uri, c.getDouble(iLat), c.getDouble(iLon),
-                        c.getString(iNom) ?: "photo"
-                    )
-                )
+                // Les colonnes MediaStore sont vides sur Android 10+ : repli sur le GPS EXIF.
+                var lat = if (c.isNull(iLat)) null else c.getDouble(iLat)
+                var lon = if (c.isNull(iLon)) null else c.getDouble(iLon)
+                if (lat != null && lon != null) {
+                    DebugLog.i(TAG, "$nom (#$id, $date) : GPS des colonnes MediaStore $lat,$lon")
+                } else {
+                    DebugLog.i(TAG, "$nom (#$id, $date) : colonnes GPS vides → lecture du GPS EXIF")
+                    val gps = gpsExif(context, Uri.parse(uriStr), nom)
+                    if (gps == null) {
+                        DebugLog.i(TAG, "$nom (#$id) : aucun GPS lisible → photo ignorée")
+                        continue
+                    }
+                    lat = gps[0]
+                    lon = gps[1]
+                    DebugLog.i(TAG, "$nom (#$id) : GPS EXIF $lat,$lon retenu")
+                }
+                out.add(PhotoGalerie(uriStr, lat, lon, nom))
             }
-        }
+            DebugLog.i(TAG, "journée $journeeDate : $scanned photo(s) du jour, ${out.size} avec GPS retenue(s)")
+        } ?: DebugLog.e(TAG, "journée $journeeDate : requête MediaStore nulle")
         return out
+    }
+
+    /** GPS EXIF d'une photo via son URI MediaStore (Android 10+ : ACCESS_MEDIA_LOCATION requis). */
+    private fun gpsExif(context: Context, uri: Uri, nom: String): DoubleArray? {
+        if (!locationAccordee(context)) {
+            DebugLog.i(TAG, "$nom : ACCESS_MEDIA_LOCATION non accordée → GPS EXIF masqué par Android")
+            return null
+        }
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val exif = ExifInterface(input)
+                val out = FloatArray(2)
+                if (exif.getLatLong(out)) {
+                    doubleArrayOf(out[0].toDouble(), out[1].toDouble())
+                } else {
+                    DebugLog.i(TAG, "$nom : EXIF sans coordonnée GPS")
+                    null
+                }
+            } ?: run {
+                DebugLog.i(TAG, "$nom : flux de la photo illisible (openInputStream nul)")
+                null
+            }
+        } catch (e: Exception) {
+            DebugLog.e(TAG, "$nom : lecture EXIF impossible", e)
+            null
+        }
     }
 
     /** [debut, fin] en millisecondes (epoch) pour une date yyyy-MM-dd locale. */
@@ -100,7 +162,25 @@ object Galerie {
 
     /** Photos (liste) correspondant à une étape : même journée + GPS dans le rayon. */
     fun photosEtape(photos: List<PhotoGalerie>, lat: Double?, lon: Double?): List<PhotoGalerie> {
-        if (lat == null || lon == null) return emptyList()
-        return photos.filter { distanceM(it.lat, it.lon, lat, lon) <= RAYON_M }
+        if (lat == null || lon == null) {
+            DebugLog.i(TAG, "étape sans coordonnées GPS ($lat/$lon) → aucune photo associable")
+            return emptyList()
+        }
+        val retenues = ArrayList<PhotoGalerie>()
+        for (p in photos) {
+            val d = distanceM(p.lat, p.lon, lat, lon)
+            val ok = d <= RAYON_M
+            DebugLog.i(
+                TAG,
+                "  ${p.nom} : ${d.roundToInt()} m de l'étape ($lat,$lon) → " +
+                    (if (ok) "retenue" else "hors rayon de ${RAYON_M.toInt()} m")
+            )
+            if (ok) retenues.add(p)
+        }
+        return retenues
     }
+
+    private val fmtDates = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.FRANCE)
+
+    private fun fmtMs(ms: Long): String = fmtDates.format(Date(ms))
 }

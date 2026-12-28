@@ -11,8 +11,8 @@ android {
         applicationId = "com.aurel.sejours"
         minSdk = 24
         targetSdk = 34
-        versionCode = 84
-        versionName = "84"
+        versionCode = 85
+        versionName = "85"
     }
 
     signingConfigs {
@@ -50,6 +50,7 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            isReturnDefaultValues = true
         }
     }
 }

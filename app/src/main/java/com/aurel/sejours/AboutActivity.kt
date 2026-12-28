@@ -43,6 +43,7 @@ class AboutActivity : AppCompatActivity() {
             Manifest.permission.ACCESS_NETWORK_STATE to "État du réseau",
             Manifest.permission.REQUEST_INSTALL_PACKAGES to "Installer des applications (mise à jour)",
             Manifest.permission.READ_MEDIA_IMAGES to "Photos et vidéos",
+            Manifest.permission.ACCESS_MEDIA_LOCATION to "Localisation des photos (GPS EXIF)",
             Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED to "Sélection de photos (accès partiel)",
             Manifest.permission.READ_EXTERNAL_STORAGE to "Photos et médias (stockage legacy)",
         )

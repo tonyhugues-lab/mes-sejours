@@ -1,6 +1,7 @@
 package com.aurel.sejours
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.Menu
@@ -72,6 +73,17 @@ class JourneeActivity : AppCompatActivity() {
     private val demandePermPhotos = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { accorde ->
+        if (accorde && Build.VERSION.SDK_INT >= 29 && !Galerie.locationAccordee(this)) {
+            demandePermLocation.launch(Galerie.PERM_LOCATION)
+        } else if (accorde) {
+            chargerPhotos()
+        }
+    }
+
+    // Android 10+ redige le GPS EXIF des photos sans ACCESS_MEDIA_LOCATION.
+    private val demandePermLocation = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { accorde ->
         if (accorde) chargerPhotos()
     }
 
@@ -102,6 +114,9 @@ class JourneeActivity : AppCompatActivity() {
         binding.rvEtapes.layoutManager = LinearLayoutManager(this)
         binding.rvEtapes.adapter = adapter
         if (!Galerie.permissionAccordee(this)) demandePermPhotos.launch(Galerie.permission(this))
+        else if (Build.VERSION.SDK_INT >= 29 && !Galerie.locationAccordee(this)) {
+            demandePermLocation.launch(Galerie.PERM_LOCATION)
+        }
 
         // En scrollant la liste, la couverture remonte pour laisser la carte en haut.
         binding.rvEtapes.addOnScrollListener(object : RecyclerView.OnScrollListener() {

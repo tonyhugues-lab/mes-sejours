@@ -3,11 +3,13 @@ package com.aurel.sejours
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.recyclerview.widget.GridLayoutManager
@@ -20,8 +22,16 @@ import com.aurel.sejours.data.Db
  */
 class PhotosEtapeActivity : AppCompatActivity() {
 
+    // Android 10+ redige le GPS EXIF des photos sans ACCESS_MEDIA_LOCATION.
+    private val demandePermLocation = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { recreate() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 29 && !Galerie.locationAccordee(this)) {
+            demandePermLocation.launch(Galerie.PERM_LOCATION)
+        }
         val etapeId = intent.getLongExtra(EXTRA_ETAPE_ID, -1)
         val db = Db(this)
         val etape = db.etape(etapeId)
