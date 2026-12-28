@@ -157,9 +157,9 @@ class CarteJournee(
             traces.add(pl)
         }
         // Les marqueurs sont ajoutés après la ligne : ils restent au-dessus.
-        // Le clic ouvre la bulle d'info osmdroid ; le masquage au clic carte
+        // Le clic ouvre la bulle « étiquette » ; le masquage au clic carte
         // vide est géré par MiniCarte.bulleSurClicVide.
-        markers.forEach { m -> map.overlays.add(m) }
+        markers.forEach { m -> map.overlays.add(MiniCarte.bulleMarker(map, m)) }
         // Premier affichage (ouverture / changement de journée) : la carte cadre
         // tous les points. Au retour depuis un détail, le zoom de l'utilisateur
         // est conservé.

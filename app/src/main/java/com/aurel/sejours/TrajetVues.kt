@@ -404,6 +404,21 @@ object MiniCarte {
      *  affichés au clic. Sans titre, la bulle osmdroid serait vide — jamais. */
     fun avecBulle(map: MapView, m: Marker, titre: String): Marker {
         m.title = titre
+        return bulleMarker(map, m)
+    }
+
+    private val bullesIw = HashMap<Int, org.osmdroid.views.overlay.infowindow.MarkerInfoWindow>()
+
+    /** Marqueur avec la bulle « étiquette » de l'app : une seule InfoWindow
+     *  osmdroid partagée par carte (titre + snippet remplis par osmdroid). */
+    fun bulleMarker(map: MapView, m: Marker): Marker {
+        val cle = System.identityHashCode(map)
+        val iw = bullesIw.getOrPut(cle) {
+            org.osmdroid.views.overlay.infowindow.MarkerInfoWindow(
+                R.layout.bulle_etiquette, map
+            )
+        }
+        m.setInfoWindow(iw)
         return m
     }
 
