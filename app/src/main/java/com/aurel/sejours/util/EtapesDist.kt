@@ -54,6 +54,72 @@ fun libelleDistance(km: Double?): String? {
     else "🚶 " + String.format(Locale.FRANCE, "%.1f km", v)
 }
 
+/** Vitesse moyenne à pied retenue pour juger la faisabilité d'un segment. */
+private const val VITESSE_MARCHE_KMH = 5.0
+
+/** Minutes de marche pour un segment (allure moyenne 5 km/h). */
+fun minutesMarche(km: Double): Int = Math.ceil(km / VITESSE_MARCHE_KMH * 60).toInt()
+
+private fun hhmm(s: String?): Int? {
+    val parts = s?.trim()?.split(":") ?: return null
+    if (parts.size != 2) return null
+    val h = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    if (h !in 0..23 || m !in 0..59) return null
+    return h * 60 + m
+}
+
+/** Minutes disponibles entre la fin de l'étape précédente et le début de la
+ *  suivante ; null si l'une des heures manque. */
+fun minutesDisponibles(finPrev: String?, debCur: String?): Int? {
+    val fin = hhmm(finPrev) ?: return null
+    val deb = hhmm(debCur) ?: return null
+    var d = deb - fin
+    if (d < 0) d += 1440
+    return d
+}
+
+/** Vrai si marcher le segment prendrait plus de temps que l'écart horaire
+ *  disponible entre les deux étapes : la card ajoute un point d'exclamation. */
+fun marcheImpossible(km: Double?, finPrev: String?, debCur: String?): Boolean {
+    val v = km ?: return false
+    val disp = minutesDisponibles(finPrev, debCur) ?: return false
+    return minutesMarche(v) > disp
+}
+
+/** Variante « card étape » : même règle avec le km mémorisé et les heures des
+ *  deux étapes (fin de la précédente = heureFin ou heure ; début = heure). */
+fun marcheImpossibleAvant(etapes: List<Etape>, position: Int, hotelId: Long?): Boolean {
+    if (position <= 0) return false
+    var prevIdx = -1
+    for (j in position - 1 downTo 0) {
+        if (!estTrajet(etapes[j])) {
+            prevIdx = j
+            break
+        }
+    }
+    if (prevIdx < 0) return false
+    val p = etapes[prevIdx]
+    if (hotelId != null && p.documentId == hotelId) return false
+    for (j in prevIdx + 1 until position) {
+        if (estTrajet(etapes[j])) return false
+    }
+    return marcheImpossible(etapes[position].marcheM, p.heureFin ?: p.heure, etapes[position].heure)
+}
+
+/** Libellé de distance ; si le segment paraît impossible à pied dans l'écart
+ *  horaire, un point d'exclamation orange est ajouté à droite. */
+fun libelleDistanceAvecAlerte(km: Double?, alerte: Boolean): CharSequence? {
+    val base = libelleDistance(km) ?: return null
+    if (!alerte) return base
+    val s = android.text.SpannableString("$base !")
+    s.setSpan(
+        android.text.style.ForegroundColorSpan(0xFFE65100.toInt()),
+        base.length, s.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+    )
+    return s
+}
+
 /** Distance à pied (km) depuis l'étape réelle précédente, ou null : aucun calcul
  *  quand un trajet enregistré sépare les deux points, que la précédente est
  *  l'hôtel du séjour, ou qu'une position manque. */

@@ -23,6 +23,8 @@ import com.aurel.sejours.databinding.ItemEtapeTrajetBinding
 import com.aurel.sejours.util.Dates
 import com.aurel.sejours.util.decoderEchantillonne
 import com.aurel.sejours.util.libelleDistanceAvant
+import com.aurel.sejours.util.libelleDistanceAvecAlerte
+import com.aurel.sejours.util.marcheImpossibleAvant
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -423,7 +425,9 @@ class JourneeActivity : AppCompatActivity() {
             // Distance à pied depuis la précédente étape (masquée si la
             // précédente est l'hôtel du séjour : voir util.EtapesDist).
             val dist = libelleDistanceAvant(etapes, position, hotelIdJournee)
-            b.tvDistance.text = dist ?: ""
+            val alerte = marcheImpossibleAvant(etapes, position, hotelIdJournee)
+            b.tvDistance.text =
+                libelleDistanceAvecAlerte(etapes[position].marcheM, alerte) ?: ""
             b.tvDistance.visibility = if (dist == null) View.GONE else View.VISIBLE
             // Sans distance, la première puce colle au bord gauche.
             (b.btnDoc.layoutParams as android.view.ViewGroup.MarginLayoutParams).leftMargin =

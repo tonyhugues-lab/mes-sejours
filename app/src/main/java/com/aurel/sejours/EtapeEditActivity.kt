@@ -17,7 +17,8 @@ import com.aurel.sejours.data.Etape
 import com.aurel.sejours.databinding.ActivityEtapeEditBinding
 import com.aurel.sejours.util.PoiInfos
 import com.aurel.sejours.util.distanceMarcheEntre
-import com.aurel.sejours.util.libelleDistance
+import com.aurel.sejours.util.libelleDistanceAvecAlerte
+import com.aurel.sejours.util.marcheImpossible
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -219,7 +220,14 @@ class EtapeEditActivity : AppCompatActivity() {
         }
         binding.btnClearPos.visibility =
             if (lat != null && lon != null) View.VISIBLE else View.GONE
-        val lab = libelleDistance(kmPreview())
+        val km = kmPreview()
+        val prev = prevEtape()
+        val alerte = marcheImpossible(
+            km,
+            prev?.let { it.heureFin ?: it.heure },
+            heure ?: heureFin
+        )
+        val lab = libelleDistanceAvecAlerte(km, alerte)
         binding.tvDistance.text = lab ?: ""
         binding.tvDistance.visibility = if (lab == null) View.GONE else View.VISIBLE
         majPoiInfo()
@@ -320,6 +328,20 @@ class EtapeEditActivity : AppCompatActivity() {
             prev = e
         }
         return distanceMarcheEntre(prev, trajetEntre, lat, lon, hotelId)
+    }
+
+    /** Dernière étape réelle (non trajet) avant la présente : sert au contrôle
+     *  de faisabilité à pied de la distance affichée. */
+    private fun prevEtape(): Etape? {
+        val lst = db.etapes(journeeId)
+        val fin = if (etapeId > 0) lst.indexOfFirst { it.id == etapeId } else lst.size
+        var prev: Etape? = null
+        for (i in 0 until fin) {
+            val e = lst[i]
+            if (e.trajetJson != null || e.description.startsWith("≈")) continue
+            prev = e
+        }
+        return prev
     }
 
     private fun choisirHeure() {

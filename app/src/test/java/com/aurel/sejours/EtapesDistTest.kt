@@ -4,9 +4,13 @@ import com.aurel.sejours.data.Etape
 import com.aurel.sejours.util.distanceMarcheEntre
 import com.aurel.sejours.util.libelleDistance
 import com.aurel.sejours.util.libelleDistanceAvant
+import com.aurel.sejours.util.marcheImpossible
+import com.aurel.sejours.util.minutesMarche
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EtapesDistTest {
@@ -91,6 +95,20 @@ class EtapesDistTest {
         assertNull(distanceMarcheEntre(prev, true, 48.9, 2.3, null))
         assertNull(distanceMarcheEntre(prevHotel, false, 48.9, 2.3, 7))
         assertNotNull(distanceMarcheEntre(prev, false, 48.9, 2.3, null))
+    }
+
+    @Test
+    fun `marcheImpossible compare minutes de marche et écart horaire`() {
+        // 3 km ≈ 36 min de marche : 10 min d'écart = impossible.
+        assertTrue(marcheImpossible(3.0, "09:00", "09:10"))
+        // 1 h d'écart : largement faisable.
+        assertFalse(marcheImpossible(3.0, "09:00", "10:00"))
+        // Heure manquante ou km non calculé : pas d'alerte.
+        assertFalse(marcheImpossible(3.0, null, "09:10"))
+        assertFalse(marcheImpossible(null, "09:00", "09:10"))
+        // Franchissement de minuit géré.
+        assertTrue(marcheImpossible(3.0, "23:50", "00:10"))
+        assertEquals(36, minutesMarche(3.0))
     }
 
     @Test
