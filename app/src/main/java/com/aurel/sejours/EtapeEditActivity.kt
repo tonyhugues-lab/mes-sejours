@@ -11,7 +11,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.aurel.sejours.data.Db
 import com.aurel.sejours.data.DocumentItem
+import com.aurel.sejours.data.Etape
 import com.aurel.sejours.databinding.ActivityEtapeEditBinding
+import com.aurel.sejours.util.distanceMarcheEntre
+import com.aurel.sejours.util.libelleDistance
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.timepicker.MaterialTimePicker
 import org.json.JSONArray
@@ -198,6 +201,31 @@ class EtapeEditActivity : AppCompatActivity() {
         }
         binding.btnClearPos.visibility =
             if (lat != null && lon != null) View.VISIBLE else View.GONE
+        val lab = libelleDistance(kmPreview())
+        binding.tvDistance.text = lab ?: ""
+        binding.tvDistance.visibility = if (lab == null) View.GONE else View.VISIBLE
+    }
+
+    /** Distance à pied depuis l'étape réelle précédente (règles communes avec
+     *  les cartes étape : jamais de trajet ni d'hôtel entre les deux points). */
+    private fun kmPreview(): Double? {
+        val j = db.journee(journeeId) ?: return null
+        val lst = db.etapes(journeeId)
+        val hotelId = db.hotelAssocie(sejourId, j.date)?.id
+        val fin = if (etapeId > 0) lst.indexOfFirst { it.id == etapeId } else lst.size
+        if (fin <= 0) return null
+        var prev: Etape? = null
+        var trajetEntre = false
+        for (i in 0 until fin) {
+            val e = lst[i]
+            if (e.trajetJson != null || e.description.startsWith("≈")) {
+                trajetEntre = true
+                continue
+            }
+            trajetEntre = false
+            prev = e
+        }
+        return distanceMarcheEntre(prev, trajetEntre, lat, lon, hotelId)
     }
 
     private fun choisirHeure() {
@@ -268,11 +296,13 @@ class EtapeEditActivity : AppCompatActivity() {
                 etapeId, heure, lieu.ifEmpty { null }, description, lat, lon, documentId,
                 heureFin, rang, ordre, lien
             )
+            db.setMarche(etapeId, kmPreview())
         } else {
-            db.insertEtape(
+            val id = db.insertEtape(
                 journeeId, heure, lieu.ifEmpty { null }, description, lat, lon, documentId,
                 heureFin, null, null, null, lien
             )
+            db.setMarche(id, kmPreview())
             // Signale un AJOUT : la journée recadrera sa carte sur le nouveau point.
             val r = Intent()
             r.putExtra(EXTRA_AJOUT, true)

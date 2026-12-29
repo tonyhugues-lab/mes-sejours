@@ -1,8 +1,11 @@
 package com.aurel.sejours
 
 import com.aurel.sejours.data.Etape
+import com.aurel.sejours.util.distanceMarcheEntre
+import com.aurel.sejours.util.libelleDistance
 import com.aurel.sejours.util.libelleDistanceAvant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -72,5 +75,23 @@ class EtapesDistTest {
     fun `segment trop court = masquée`() {
         val lst = listOf(etape(1, 48.8, 2.3), etape(2, 48.8001, 2.3001, marche = 0.011))
         assertNull(libelleDistanceAvant(lst, 1, null))
+    }
+
+    @Test
+    fun `distanceMarcheEntre respecte trajet hôtel et positions`() {
+        val prev = etape(1, 48.8, 2.3)
+        val prevHotel = etape(2, 48.8, 2.3, docId = 7)
+        assertNull(distanceMarcheEntre(null, false, 48.9, 2.3, null))
+        assertNull(distanceMarcheEntre(prev, true, 48.9, 2.3, null))
+        assertNull(distanceMarcheEntre(prevHotel, false, 48.9, 2.3, 7))
+        assertNotNull(distanceMarcheEntre(prev, false, 48.9, 2.3, null))
+    }
+
+    @Test
+    fun `libelleDistance formats`() {
+        assertEquals("🚶 258 m", libelleDistance(0.258))
+        assertEquals("🚶 1,1 km", libelleDistance(1.1))
+        assertNull(libelleDistance(null))
+        assertNull(libelleDistance(0.01))
     }
 }
