@@ -199,9 +199,16 @@ object OfflineCarte {
 
     /**
      * Configure une carte : si le pack hors-ligne existe, il est lu en premier
-     * (repli internet ensuite) ; sinon source en ligne classique.
+     * (repli internet ensuite) ; sinon source en ligne classique. Ajoute aussi
+     * la barre d'échelle en bas à gauche.
      */
     fun brancher(context: Context, map: MapView) {
+        brancherTuiles(context, map)
+        map.overlays.removeAll { it is BarreEchelle }
+        map.overlays.add(BarreEchelle())
+    }
+
+    private fun brancherTuiles(context: Context, map: MapView) {
         val f = fichier(context)
         val act = context as? Activity
         if (estPresent(context) && act != null) {

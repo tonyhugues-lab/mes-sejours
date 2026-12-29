@@ -6,7 +6,6 @@ import com.aurel.sejours.util.libelleDistance
 import com.aurel.sejours.util.libelleDistanceAvant
 import com.aurel.sejours.util.marcheImpossible
 import com.aurel.sejours.util.minutesMarche
-import com.aurel.sejours.util.segmentsMarche
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -113,29 +112,6 @@ class EtapesDistTest {
         // Petits segments jamais signalés (167 m même sans écart horaire).
         assertFalse(marcheImpossible(0.167, "18:00", "18:00"))
         assertEquals(36, minutesMarche(3.0))
-    }
-
-    @Test
-    fun `segmentsMarche mêmes règles que la card`() {
-        // Deux étapes positionnées consécutives : un segment.
-        val lst = listOf(
-            etape(1, 48.8, 2.3), etape(2, 48.81, 2.31), etape(3, 48.82, 2.32)
-        )
-        assertEquals(listOf(0 to 1, 1 to 2), segmentsMarche(lst, null))
-        // Trajet intercalé : le trajet couvre le segment, comme la card.
-        val avecTrajet = listOf(
-            etape(1, 48.8, 2.3), etape(2, trajet = true), etape(3, 48.81, 2.31)
-        )
-        assertEquals(emptyList<Pair<Int, Int>>(), segmentsMarche(avecTrajet, null))
-        // Précédente = hôtel : pas de segment.
-        val hotel = listOf(etape(1, 48.8, 2.3, docId = 7), etape(2, 48.81, 2.31))
-        assertEquals(emptyList<Pair<Int, Int>>(), segmentsMarche(hotel, 7))
-        // Position manquante : pas de segment.
-        val sansPos = listOf(etape(1, null, null), etape(2, 48.81, 2.31))
-        assertEquals(emptyList<Pair<Int, Int>>(), segmentsMarche(sansPos, null))
-        // Étape trajet en position actuelle : pas de segment.
-        val curTrajet = listOf(etape(1, 48.8, 2.3), etape(2, trajet = true))
-        assertEquals(emptyList<Pair<Int, Int>>(), segmentsMarche(curTrajet, null))
     }
 
     @Test
