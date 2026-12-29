@@ -72,9 +72,15 @@ class EtapesDistTest {
     }
 
     @Test
-    fun `segment trop court = masquée`() {
+    fun `segment très court = affiché`() {
         val lst = listOf(etape(1, 48.8, 2.3), etape(2, 48.8001, 2.3001, marche = 0.011))
-        assertNull(libelleDistanceAvant(lst, 1, null))
+        assertEquals("🚶 11 m", libelleDistanceAvant(lst, 1, null))
+    }
+
+    @Test
+    fun `positions identiques = 0 m affiché`() {
+        val lst = listOf(etape(1, 48.8, 2.3), etape(2, 48.8, 2.3, marche = 0.0))
+        assertEquals("🚶 0 m", libelleDistanceAvant(lst, 1, null))
     }
 
     @Test
@@ -92,6 +98,7 @@ class EtapesDistTest {
         assertEquals("🚶 258 m", libelleDistance(0.258))
         assertEquals("🚶 1,1 km", libelleDistance(1.1))
         assertNull(libelleDistance(null))
-        assertNull(libelleDistance(0.01))
+        assertEquals("🚶 10 m", libelleDistance(0.01))
+        assertEquals("🚶 0 m", libelleDistance(0.0))
     }
 }

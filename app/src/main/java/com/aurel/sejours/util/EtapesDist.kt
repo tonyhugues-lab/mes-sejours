@@ -9,9 +9,8 @@ import kotlin.math.sin
 /** Distance à pied affichée sur une carte étape (km mémorisés dans
  *  etapes.marche_m), ou null si la ligne est masquée : masquée quand il n'y a
  *  pas d'étape précédente (les trajets ne comptent pas), qu'un trajet
- *  enregistré se trouve entre les deux points, que la précédente est l'hôtel
- *  du séjour, que la distance n'est pas encore calculée, ou que le segment est
- *  trop court (< 50 m, même seuil que le chip km de la journée). */
+ *  enregistré se trouve entre les deux points ou que la précédente est
+ *  l'hôtel du séjour. Un segment même nul (positions identiques) s'affiche. */
 fun libelleDistanceAvant(
     etapes: List<Etape>,
     position: Int,
@@ -46,11 +45,11 @@ fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double 
     return r * 2 * atan2(Math.sqrt(h), Math.sqrt(1 - h))
 }
 
-/** Libellé compact de distance à pied (« 🚶 258 m »), null si masquée
- *  (non calculée ou segment < 50 m). */
+/** Libellé compact de distance à pied (« 🚶 258 m »), null si non calculée.
+ *  Tous les segments s'affichent, y compris 0 m (positions identiques). */
 fun libelleDistance(km: Double?): String? {
     val v = km ?: return null
-    if (v < 0.05) return null
+    if (v < 0) return null
     return if (v < 1) "🚶 ${Math.round(v * 1000)} m"
     else "🚶 " + String.format(Locale.FRANCE, "%.1f km", v)
 }
