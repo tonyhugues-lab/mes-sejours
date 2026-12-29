@@ -79,12 +79,17 @@ fun minutesDisponibles(finPrev: String?, debCur: String?): Int? {
     return d
 }
 
-/** Vrai si marcher le segment prendrait plus de temps que l'écart horaire
- *  disponible entre les deux étapes : la card ajoute un point d'exclamation. */
+/** Vrai si le segment paraît impossible à pied : un segment de plus de 5 min
+ *  de marche qui dépasse l'écart horaire disponible (fin de la précédente →
+ *  début de la suivante), ou de plus d'une heure de marche quand aucune heure
+ *  n'est renseignée. Les petits segments ne sont jamais signalés. */
 fun marcheImpossible(km: Double?, finPrev: String?, debCur: String?): Boolean {
     val v = km ?: return false
-    val disp = minutesDisponibles(finPrev, debCur) ?: return false
-    return minutesMarche(v) > disp
+    val mins = minutesMarche(v)
+    if (mins <= 5) return false
+    val disp = minutesDisponibles(finPrev, debCur)
+    if (disp == null) return mins > 60
+    return mins > disp
 }
 
 /** Variante « card étape » : même règle avec le km mémorisé et les heures des
@@ -108,16 +113,10 @@ fun marcheImpossibleAvant(etapes: List<Etape>, position: Int, hotelId: Long?): B
 }
 
 /** Libellé de distance ; si le segment paraît impossible à pied dans l'écart
- *  horaire, un point d'exclamation orange est ajouté à droite. */
+ *  horaire, un panneau ⚠️ est ajouté à droite. */
 fun libelleDistanceAvecAlerte(km: Double?, alerte: Boolean): CharSequence? {
     val base = libelleDistance(km) ?: return null
-    if (!alerte) return base
-    val s = android.text.SpannableString("$base !")
-    s.setSpan(
-        android.text.style.ForegroundColorSpan(0xFFE65100.toInt()),
-        base.length, s.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-    )
-    return s
+    return if (alerte) "$base ⚠️" else base
 }
 
 /** Distance à pied (km) depuis l'étape réelle précédente, ou null : aucun calcul

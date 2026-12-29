@@ -103,11 +103,14 @@ class EtapesDistTest {
         assertTrue(marcheImpossible(3.0, "09:00", "09:10"))
         // 1 h d'écart : largement faisable.
         assertFalse(marcheImpossible(3.0, "09:00", "10:00"))
-        // Heure manquante ou km non calculé : pas d'alerte.
+        // Heure manquante : seule une marche d'plus d'une heure signale.
         assertFalse(marcheImpossible(3.0, null, "09:10"))
+        assertTrue(marcheImpossible(8.9, null, null))
         assertFalse(marcheImpossible(null, "09:00", "09:10"))
         // Franchissement de minuit géré.
         assertTrue(marcheImpossible(3.0, "23:50", "00:10"))
+        // Petits segments jamais signalés (167 m même sans écart horaire).
+        assertFalse(marcheImpossible(0.167, "18:00", "18:00"))
         assertEquals(36, minutesMarche(3.0))
     }
 
