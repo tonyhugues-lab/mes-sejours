@@ -195,6 +195,30 @@ object Trajets {
         null
     }
 
+    /** Appel OSRM piéton unique (`overview=full&geometries=geojson`) : km
+     *  réels + géométrie du chemin (couples [lat, lon], conversion lon/lat
+     *  du geojson déjà faite), ou null si les deux hôtes échouent. Utilisé
+     *  par [com.aurel.sejours.util.DistancesPied] pour mettre km et tracé
+     *  en cache ensemble (un seul appel réseau par paire de points). */
+    fun piedRouteSync(
+        flat: Double, flon: Double, tlat: Double, tlon: Double
+    ): Pair<Double, List<DoubleArray>>? {
+        val route = osrmRoute(flat, flon, tlat, tlon, overview = true) ?: return null
+        return try {
+            val km = route.getDouble("distance") / 1000.0
+            val coords = route.getJSONObject("geometry").getJSONArray("coordinates")
+            val geo = ArrayList<DoubleArray>()
+            for (i in 0 until coords.length()) {
+                val c = coords.getJSONArray(i)
+                geo.add(doubleArrayOf(c.getDouble(1), c.getDouble(0)))
+            }
+            if (geo.isEmpty()) null else km to geo
+        } catch (ex: Exception) {
+            DebugLog.e("TRAJETS", "piedRouteSync : réponse OSRM illisible", ex)
+            null
+        }
+    }
+
     private fun isoLocal(dateIso: String, hhmm: String, offset: String): String =
         "${dateIso}T$hhmm:00$offset"
 

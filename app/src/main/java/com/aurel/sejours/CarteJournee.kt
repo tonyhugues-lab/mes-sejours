@@ -14,6 +14,7 @@ import com.aurel.sejours.data.Etape
 import com.aurel.sejours.data.Journee
 import com.aurel.sejours.data.Sejour
 import com.aurel.sejours.util.Dates
+import com.aurel.sejours.util.DistancesPied
 import com.aurel.sejours.util.Icons
 import com.aurel.sejours.util.segmentsMarche
 import org.json.JSONArray
@@ -90,9 +91,13 @@ class CarteJournee(
         map.invalidate()
     }
 
-    /** Trace les segments à pied (lignes droites pointillées teal) entre les
-     *  étapes consécutives couvertes par une distance calculée. Les polylignes
-     *  sont insérées avant le premier marqueur : ceux-ci restent au-dessus. */
+    /** Trace les segments à pied entre les étapes consécutives couvertes par
+     *  une distance calculée. Pour chaque segment : la géométrie OSRM réelle
+     *  si déjà en cache ([DistancesPied.trameConnue]), sinon une droite — et
+     *  la géométrie est demandée en arrière-plan ; au retour (trame non
+     *  nulle, bascule toujours active, carte toujours affichée) les segments
+     *  sont re-tracés avec le vrai chemin piéton. Les polylignes sont
+     *  insérées avant le premier marqueur : ceux-ci restent au-dessus. */
     private fun tracerSegmentsMarches() {
         if (dernieresEtapes.isEmpty()) return
         val overlays = map.overlays
@@ -101,22 +106,48 @@ class CarteJournee(
         for (i in overlays.indices) {
             if (overlays[i] is Marker) { idx = i; break }
         }
+        // Segments sans géométrie en cache : droites d'abord, puis demandes
+        // OSRM APRÈS la boucle (le callback peut riposter de façon synchrone
+        // et re-tracer ; il ne doit pas modifier la liste en cours de tracé).
+        val aDemander = ArrayList<DoubleArray>()
         for ((pi, ci) in segmentsMarche(dernieresEtapes, dernierHotelId)) {
             val a = dernieresEtapes[pi]
             val c = dernieresEtapes[ci]
+            val al = a.lat!!
+            val alo = a.lon!!
+            val cl = c.lat!!
+            val co = c.lon!!
+            val trame = DistancesPied.trameConnue(al, alo, cl, co)
+            val pts = if (trame != null && trame.size >= 2) {
+                trame.map { GeoPoint(it[0], it[1]) }
+            } else {
+                aDemander.add(doubleArrayOf(al, alo, cl, co))
+                listOf(GeoPoint(al, alo), GeoPoint(cl, co))
+            }
             val pl = Polyline(map)
-            pl.setPoints(
-                listOf(
-                    GeoPoint(a.lat!!, a.lon!!),
-                    GeoPoint(c.lat!!, c.lon!!)
-                )
-            )
+            pl.setPoints(pts)
             pl.color = Color.parseColor("#00897B")
             pl.width = 5f
             pl.paint.pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
             overlays.add(idx, pl)
             idx++
             marches.add(pl)
+        }
+        for (p in aDemander) demandeTrameSegment(p[0], p[1], p[2], p[3])
+    }
+
+    /** Demande la géométrie OSRM d'un segment ; au retour sur le thread
+     *  principal, re-trace les segments à pied seulement si la trame est
+     *  non nulle, la bascule est toujours active et la carte affichée
+     *  (sinon la droite tracée reste en place, sans boucle). */
+    private fun demandeTrameSegment(al: Double, alo: Double, cl: Double, co: Double) {
+        DistancesPied.demandeTrame(al, alo, cl, co) { trame ->
+            if (trame == null) return@demandeTrame
+            if (!segmentsMarchesVisibles || !map.isShown) return@demandeTrame
+            marches.forEach { map.overlays.remove(it) }
+            marches.clear()
+            tracerSegmentsMarches()
+            map.invalidate()
         }
     }
 
