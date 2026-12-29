@@ -17,7 +17,6 @@ import com.aurel.sejours.databinding.ActivityEtapeEditBinding
 import com.aurel.sejours.util.distanceMarcheEntre
 import com.aurel.sejours.util.libelleDistance
 import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.timepicker.MaterialTimePicker
@@ -45,12 +44,7 @@ class EtapeEditActivity : AppCompatActivity() {
     private var lat: Double? = null
     private var lon: Double? = null
     private var documentId: Long? = null
-    private var carteEtape: MapView? = null
     private var marqueurPos: Marker? = null
-    private var recentre = false
-    private var attenteCarte = false
-    private var lastCLat: Double? = null
-    private var lastCLon: Double? = null
     private val docs = ArrayList<DocumentItem>()
     private val libellesDoc = ArrayList<String>()
 
@@ -110,6 +104,13 @@ class EtapeEditActivity : AppCompatActivity() {
         majDoc()
         majHeure()
         majHeureFin()
+        OfflineCarte.brancher(this, binding.map)
+        binding.map.setBuiltInZoomControls(false)
+        binding.map.setMultiTouchControls(true)
+        binding.map.setOnTouchListener { v, _ ->
+            (v.parent as? ViewGroup)?.requestDisallowInterceptTouchEvent(true)
+            false
+        }
         majPosition()
 
         binding.btnHeure.setOnClickListener { choisirHeure() }
@@ -217,106 +218,41 @@ class EtapeEditActivity : AppCompatActivity() {
         majCarte()
     }
 
-    /** Carte de prévisualisation : affichée seulement qu'avec une position.
-     *  Le MapView est créé en programme (un MapView gonflé GONE garde une
-     *  projection osmdroid dégénérée) et centré après sa première layout. */
+    /** Carte de prévisualisation : hauteur nulle sans position (le MapView
+     *  gonflé dans le XML doit rester VISIBLE à l'attach, sinon osmdroid garde
+     *  une projection dégénérée) et centrée sur le point choisi. */
     private fun majCarte() {
         val pos = lat != null && lon != null
-        binding.mapBox.visibility = if (pos) View.VISIBLE else View.GONE
+        val d = resources.displayMetrics.density
+        val lp = binding.mapBox.layoutParams as android.widget.LinearLayout.LayoutParams
+        lp.height = if (pos) (220 * d).toInt() else 0
+        lp.topMargin = if (pos) (12 * d).toInt() else 0
+        binding.mapBox.layoutParams = lp
         if (!pos) {
-            carteEtape?.let { binding.mapBox.removeView(it) }
-            carteEtape = null
+            marqueurPos?.let { binding.map.overlays.remove(it) }
             marqueurPos = null
-            recentre = false
-            attenteCarte = false
-            lastCLat = null
-            lastCLon = null
-            return
-        }
-        val map = carteEtape
-        if (map == null) {
-            // Attaché avant la première layout, osmdroid garde une projection
-            // dégénérée : on crée le MapView une fois mapBox mesuré.
-            if (!attenteCarte) {
-                attenteCarte = true
-                binding.mapBox.viewTreeObserver.addOnGlobalLayoutListener(
-                    object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
-                        override fun onGlobalLayout() {
-                            binding.mapBox.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                            attenteCarte = false
-                            if (isFinishing) return
-                            creerCarte()
-                            majCarte()
-                        }
-                    })
-            }
             return
         }
         val g = GeoPoint(lat!!, lon!!)
-        val m = marqueurPos ?: Marker(map).also {
+        val m = marqueurPos ?: Marker(binding.map).also {
             it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             marqueurPos = it
-            map.overlays.add(it)
+            binding.map.overlays.add(it)
         }
         m.position = g
         m.title = binding.etLieu.text?.toString().orEmpty()
-        if (lastCLat != lat || lastCLon != lon) {
-            recentre = true
-            lastCLat = lat
-            lastCLon = lon
-        }
-        if (recentre) {
-            recentre = false
-            // osmdroid ignore setCenter/setZoom avant la première layout :
-            // tant que la carte n'est pas mesurée, on attend la layout globale.
-            val appliquer = {
-                map.controller.setCenter(g)
-                map.controller.setZoom(15.0)
-            }
-            if (map.width > 0 && map.height > 0) {
-                appliquer()
-            } else {
-                map.viewTreeObserver.addOnGlobalLayoutListener(
-                    object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
-                        override fun onGlobalLayout() {
-                            map.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                            appliquer()
-                        }
-                    })
-            }
-        }
-    }
-
-    private fun creerCarte(): MapView {
-        val m = MapView(this)
-        OfflineCarte.brancher(this, m)
-        m.setBuiltInZoomControls(false)
-        m.setMultiTouchControls(true)
-        // Comme MiniCarte.nouvelle : centre immédiat à la création, osmdroid se
-        // met en page avant tout cadrage ultérieur.
-        m.controller.setCenter(GeoPoint(46.6, 2.4))
-        m.controller.setZoom(5.0)
-        m.setOnTouchListener { v, _ ->
-            (v.parent as? ViewGroup)?.requestDisallowInterceptTouchEvent(true)
-            false
-        }
-        carteEtape = m
-        binding.mapBox.addView(
-            m, ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        return m
+        binding.map.controller.setCenter(g)
+        binding.map.controller.setZoom(15.0)
     }
 
     override fun onResume() {
         super.onResume()
-        carteEtape?.onResume()
+        binding.map.onResume()
     }
 
     override fun onPause() {
         super.onPause()
-        carteEtape?.onPause()
+        binding.map.onPause()
     }
 
     /** Distance à pied depuis l'étape réelle précédente (règles communes avec
