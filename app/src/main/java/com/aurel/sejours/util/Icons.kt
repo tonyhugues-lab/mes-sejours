@@ -45,24 +45,28 @@ object Icons {
     /** Ancre relative de la pointe de la goutte (espace 64, pointe en y=44). */
     const val GOUTTE_ANCHOR_Y = 44f / 64f
 
-    /** Icône marqueur hôtel (maquette 5) : cercle teal plein, « H » serif blanc
-     *  centré optiquement (la baseline seule le ferait paraître trop haut) :
-     *  centre des capitales = ty - capHeight/2 = milieu du cercle. */
+    /** Icône marqueur hôtel (maquette 17) : cercle teal plein, façade blanche
+     *  (contour + 4 fenêtres + porte), dessinée en espace 64 comme la goutte. */
     fun hotel(context: Context): Drawable {
         val d = context.resources.displayMetrics.density
         val size = (34 * d).toInt()
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
+        val k = size / 64f
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.color = TEAL
         c.drawCircle(size / 2f, size / 2f, size / 2f - d, p)
         p.color = Color.WHITE
-        p.textAlign = Paint.Align.CENTER
-        p.textSize = 19 * d
-        p.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        // centrage vérifié au pixel sur l'appareil (écart 0,0 px) : 0,35 em.
-        val ty = size / 2f + 0.35f * p.textSize
-        c.drawText("H", size / 2f, ty, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2.8f * k
+        val r = android.graphics.RectF()
+        r.set(22f * k, 20f * k, 42f * k, 44f * k)
+        c.drawRoundRect(r, 2f * k, 2f * k, p)
+        p.style = Paint.Style.FILL
+        for (w in arrayOf(floatArrayOf(26f, 24f), floatArrayOf(34f, 24f), floatArrayOf(26f, 31f), floatArrayOf(34f, 31f))) {
+            c.drawRect(w[0] * k, w[1] * k, (w[0] + 4f) * k, (w[1] + 4f) * k, p)
+        }
+        c.drawRect(29f * k, 38f * k, 35f * k, 44f * k, p)
         return BitmapDrawable(context.resources, bmp)
     }
 

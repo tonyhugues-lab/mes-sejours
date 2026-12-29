@@ -12,8 +12,8 @@ android {
         applicationId = "com.aurel.sejours"
         minSdk = 24
         targetSdk = 34
-        versionCode = 108
-        versionName = "108"
+        versionCode = 109
+        versionName = "109"
     }
 
     signingConfigs {
