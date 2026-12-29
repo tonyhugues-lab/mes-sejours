@@ -26,7 +26,12 @@ import org.json.JSONArray
 
 class MapPickerActivity : AppCompatActivity() {
 
-    private data class ResultatPOI(val lat: Double, val lon: Double, val label: String)
+    private data class ResultatPOI(
+        val lat: Double,
+        val lon: Double,
+        val label: String,
+        val sous: String
+    )
 
     private lateinit var binding: ActivityMapPickerBinding
     private var marqueur: Marker? = null
@@ -165,7 +170,7 @@ class MapPickerActivity : AppCompatActivity() {
             if (res.isEmpty()) {
                 binding.resultsBox.addView(ligneResultat("Aucun résultat", null))
             } else {
-                for (r in res) binding.resultsBox.addView(ligneResultat(r.label) { choisirPOI(r) })
+                for (r in res) binding.resultsBox.addView(ligneResultat(r.label, r.sous) { choisirPOI(r) })
             }
         }
     }
@@ -173,7 +178,9 @@ class MapPickerActivity : AppCompatActivity() {
     private fun rechercherNominatim(q: String): List<ResultatPOI> {
         val url = URL(
             "https://nominatim.openstreetmap.org/search?format=json&limit=6" +
-                "&accept-language=" + SourcesCartes.tagLangue() + "&q=" + URLEncoder.encode(q, "UTF-8")
+                "&accept-language=" + SourcesCartes.tagLangue() +
+                "&addressdetails=1&namedetails=1" +
+                "&q=" + URLEncoder.encode(q, "UTF-8")
         )
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
@@ -185,20 +192,83 @@ class MapPickerActivity : AppCompatActivity() {
         val out = ArrayList<ResultatPOI>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            val label = o.optString("name", "").ifEmpty { o.optString("display_name") }
-            out.add(ResultatPOI(o.getDouble("lat"), o.getDouble("lon"), label))
+            // Nom le plus lisible d'abord : français, anglais, romaji, puis local.
+            val nd = o.optJSONObject("namedetails")
+            val label = sequenceOf(
+                nd?.optString("name:fr"),
+                nd?.optString("name:en"),
+                nd?.optString("name:ja-Latn"),
+                o.optString("name"),
+                o.optString("display_name")
+            ).firstOrNull { !it.isNullOrEmpty() } ?: ""
+            // Sous-ligne : type en français + adresse lisible (ville, pays…).
+            val ad = o.optJSONObject("address")
+            val ville = ad?.optString("city").orEmpty().ifEmpty { ad?.optString("suburb").orEmpty() }
+            val pays = ad?.optString("country").orEmpty()
+            val lieu = listOf(ville, pays).filter { it.isNotEmpty() }.distinct().joinToString(", ")
+            val sous = listOf(typeEnFrancais(o.optString("class"), o.optString("type")), lieu)
+                .filter { it.isNotEmpty() }.joinToString(" · ")
+            out.add(ResultatPOI(o.getDouble("lat"), o.getDouble("lon"), label, sous))
         }
         return out
     }
 
-    private fun ligneResultat(texte: String, onClick: (() -> Unit)?): TextView {
+    /** Type OSM traduit en français pour la sous-ligne des résultats. */
+    private fun typeEnFrancais(cls: String, type: String): String = when (type) {
+        "restaurant" -> "Restaurant"
+        "cafe" -> "Café"
+        "bar" -> "Bar"
+        "fast_food" -> "Restauration rapide"
+        "hotel" -> "Hôtel"
+        "museum" -> "Musée"
+        "attraction" -> "Attraction touristique"
+        "viewpoint" -> "Point de vue"
+        "artwork" -> "Œuvre d'art"
+        "gallery" -> "Galerie"
+        "theatre" -> "Théâtre"
+        "cinema" -> "Cinéma"
+        "park" -> "Parc"
+        "garden" -> "Jardin"
+        "zoo" -> "Zoo"
+        "aquarium" -> "Aquarium"
+        "archaeological_site" -> "Site archéologique"
+        "board" -> "Panneau d'information"
+        "information" -> "Panneau d'information"
+        "place_of_worship" -> "Lieu de culte"
+        "shinto_shrine" -> "Sanctuaire shinto"
+        "temple" -> "Temple"
+        "station" -> "Gare"
+        "bus_station" -> "Gare routière"
+        "ferry_terminal" -> "Terminal ferry"
+        "airport" -> "Aéroport"
+        "shop" -> "Boutique"
+        "marketplace" -> "Marché"
+        "city" -> "Ville"
+        "suburb" -> "Quartier"
+        "neighbourhood" -> "Quartier"
+        "house" -> "Maison"
+        else -> type.ifEmpty { cls }
+    }
+
+    /** Ligne de résultat : nom en tête, sous-ligne grise (type · lieu). */
+    private fun ligneResultat(texte: String, sous: String? = null, onClick: (() -> Unit)? = null): View {
+        val box = android.widget.LinearLayout(this)
+        box.orientation = android.widget.LinearLayout.VERTICAL
+        val pad = (14 * resources.displayMetrics.density).toInt()
+        box.setPadding(pad, pad, pad, pad)
         val tv = TextView(this)
         tv.text = texte
         tv.textSize = 15f
-        val pad = (14 * resources.displayMetrics.density).toInt()
-        tv.setPadding(pad, pad, pad, pad)
-        if (onClick != null) tv.setOnClickListener { onClick() }
-        return tv
+        box.addView(tv)
+        if (!sous.isNullOrEmpty()) {
+            val tv2 = TextView(this)
+            tv2.text = sous
+            tv2.textSize = 12f
+            tv2.setTextColor(0xFF666666.toInt())
+            box.addView(tv2)
+        }
+        if (onClick != null) box.setOnClickListener { onClick() }
+        return box
     }
 
     private fun choisirPOI(r: ResultatPOI) {
