@@ -209,8 +209,34 @@ class JourneeEditActivity : AppCompatActivity() {
     }
 
     private fun majCouverture() {
+        val f = couverture?.let { java.io.File(it) }?.takeIf { it.isFile }
         binding.btnRetirerCouverture.visibility =
-            if (couverture == null) android.view.View.GONE else android.view.View.VISIBLE
+            if (f == null) android.view.View.GONE else android.view.View.VISIBLE
+        if (f == null) {
+            binding.imgCouverture.setImageDrawable(null)
+            binding.imgCouverture.visibility = android.view.View.GONE
+            return
+        }
+        try {
+            binding.imgCouverture.setImageBitmap(decodeEchantillon(f.absolutePath, 800))
+            binding.imgCouverture.visibility = android.view.View.VISIBLE
+        } catch (e: Exception) {
+            DebugLog.e("APP", "aperçu couverture illisible", e)
+            binding.imgCouverture.setImageDrawable(null)
+            binding.imgCouverture.visibility = android.view.View.GONE
+        }
+    }
+
+    /** Décode une image en la sous-échantillonnant : un aperçu 160 dp n'a pas
+     *  besoin d'un bitmap de 12 Mpx en mémoire. */
+    private fun decodeEchantillon(path: String, maxPx: Int): android.graphics.Bitmap? {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(path, o)
+        var sample = 1
+        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= maxPx) sample *= 2
+        return android.graphics.BitmapFactory.decodeFile(
+            path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        )
     }
 
     /** Recherche par défaut : le lieu de la première étape « normale »
