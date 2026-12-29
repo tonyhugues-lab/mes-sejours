@@ -48,10 +48,17 @@ fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double 
 /** Libellé compact de distance à pied (« 🚶 258 m »), null si non calculée.
  *  Tous les segments s'affichent, y compris 0 m (positions identiques). */
 fun libelleDistance(km: Double?): String? {
+    val b = libelleDistanceBrute(km) ?: return null
+    return "🚶 $b"
+}
+
+/** Distance en clair, sans emoji : « 258 m », « 1,1 km » ; null si non
+ *  calculée. Utilisée notamment par les trajets 100 % à pied. */
+fun libelleDistanceBrute(km: Double?): String? {
     val v = km ?: return null
     if (v < 0) return null
-    return if (v < 1) "🚶 ${Math.round(v * 1000)} m"
-    else "🚶 " + String.format(Locale.FRANCE, "%.1f km", v)
+    return if (v < 1) "${Math.round(v * 1000)} m"
+    else String.format(Locale.FRANCE, "%.1f km", v)
 }
 
 /** Vitesse moyenne à pied retenue pour juger la faisabilité d'un segment. */

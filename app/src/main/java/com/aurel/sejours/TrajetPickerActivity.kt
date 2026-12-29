@@ -9,6 +9,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.aurel.sejours.data.Db
+import com.aurel.sejours.util.haversineKm
+import com.aurel.sejours.util.libelleDistanceBrute
 import com.aurel.sejours.databinding.ActivityTrajetPickerBinding
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -275,12 +277,16 @@ class TrajetPickerActivity : AppCompatActivity() {
         } else {
             "Trajet à pied ≈ ${itin.dureeMin} min"
         }
-        // Résumé court pour la liste des étapes (pas le détail complet).
-        val corr = if (itin.transfers == 0) "0 correspondance"
+        // Résumé court pour la liste des étapes (pas le détail complet) :
+        // un trajet 100 % à pied affiche sa distance, pas des correspondances.
+        val pied = itin.legs.isNotEmpty() && itin.legs.all { it.mode.equals("WALK", true) }
+        val milieu = if (pied) {
+            libelleDistanceBrute(haversineKm(fromLat, fromLon, toLat, toLon)) ?: ""
+        } else if (itin.transfers == 0) "0 correspondance"
         else if (itin.transfers == 1) "1 correspondance"
         else "${itin.transfers} correspondances"
         val resume = "≈ ${itin.dureeMin} min · ${itin.depart} → ${itin.arrivee} · " +
-            "$corr · $modes"
+            "$milieu · $modes"
         // Le trajet doit apparaître juste avant l'étape d'arrivée (si on la reconnaît).
         val etapeArrivee = db.etapes(journeeId).firstOrNull { e ->
             e.lat != null && e.lon != null &&

@@ -24,6 +24,8 @@ import com.aurel.sejours.util.Dates
 import com.aurel.sejours.util.decoderEchantillonne
 import com.aurel.sejours.util.libelleDistanceAvant
 import com.aurel.sejours.util.libelleDistanceAvecAlerte
+import com.aurel.sejours.util.libelleDistanceBrute
+import com.aurel.sejours.util.haversineKm
 import com.aurel.sejours.util.marcheImpossibleAvant
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.LinearLayout
@@ -400,7 +402,7 @@ class JourneeActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             val e = etapes[position]
             if (holder is VHT) {
-                binderTrajet(holder.b, e)
+                binderTrajet(holder.b, e, position)
                 return
             }
             val b = (holder as VH).b
@@ -504,7 +506,7 @@ class JourneeActivity : AppCompatActivity() {
 
     /** Carte trajet « maquette C3 » : en-tête heures + timeline horizontale
      *  (un nœud par leg : pastille colorée + mini-libellé, reliés par un trait). */
-    private fun binderTrajet(b: ItemEtapeTrajetBinding, e: Etape) {
+    private fun binderTrajet(b: ItemEtapeTrajetBinding, e: Etape, position: Int) {
         val ctx = b.root.context
         val d = ctx.resources.displayMetrics.density
         b.card.setCardBackgroundColor(couleurNormale)
@@ -521,10 +523,33 @@ class JourneeActivity : AppCompatActivity() {
             val arr = j.optString("arrivee", "")
             if (dep.isNotEmpty() && arr.isNotEmpty()) b.tvHeures.text = "$dep → $arr"
             val dmin = j.optInt("dureeMin", 0)
-            val tr = j.optInt("transfers", 0)
-            val corr = if (tr == 0) "0 correspondance" else "$tr correspondances"
-            b.tvSub.text = "≈ $dmin min · $corr"
             val jl = j.optJSONArray("legs") ?: JSONArray()
+            val pied = jl.length() > 0 && (0 until jl.length()).all {
+                jl.optJSONObject(it)?.optString("mode", "").orEmpty().uppercase() == "WALK"
+            }
+            val extra: String? = if (pied) {
+                var km = BilletViews.distancePied(j)
+                if (km == null && e.lat != null && e.lon != null) {
+                    var prev: Etape? = null
+                    var k = position - 1
+                    while (k >= 0) {
+                        val x = etapes[k]
+                        if (!estTrajet(x) && x.lat != null && x.lon != null) {
+                            prev = x
+                            break
+                        }
+                        k--
+                    }
+                    if (prev != null) {
+                        km = haversineKm(prev.lat!!, prev.lon!!, e.lat!!, e.lon!!)
+                    }
+                }
+                km?.let { libelleDistanceBrute(it) }
+            } else {
+                val tr = j.optInt("transfers", 0)
+                if (tr == 0) "0 correspondance" else "$tr correspondances"
+            }
+            b.tvSub.text = "≈ $dmin min" + (extra?.let { " · $it" } ?: "")
             for (i in 0 until jl.length()) {
                 val leg = jl.getJSONObject(i)
                 val mode = leg.optString("mode", "")

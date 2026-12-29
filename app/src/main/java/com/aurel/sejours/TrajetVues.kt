@@ -11,6 +11,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.aurel.sejours.util.Icons
+import com.aurel.sejours.util.haversineKm
+import com.aurel.sejours.util.libelleDistanceBrute
 import org.json.JSONObject
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
@@ -61,6 +63,42 @@ object BilletViews {
         setPadding(0, dp(context, top), 0, 0)
     }
 
+    /** Distance à pied (km) d'un trajet 100 % à pied : somme des géométries de
+     *  legs (distance réelle), sinon km mémorisés (« marcheKm »), sinon droite
+     *  entre les extrémités « de »/« arr » du JSON ; null si le trajet n'est
+     *  pas 100 % à pied. */
+    fun distancePied(j: JSONObject): Double? {
+        val jl = j.optJSONArray("legs") ?: return null
+        if (jl.length() == 0) return null
+        for (i in 0 until jl.length()) {
+            if (jl.optJSONObject(i)?.optString("mode", "").orEmpty().uppercase() != "WALK") return null
+        }
+        val jlg = j.optJSONArray("legsGeo")
+        if (jlg != null) {
+            var km = 0.0
+            var ok = false
+            for (i in 0 until minOf(jl.length(), jlg.length())) {
+                val jp = jlg.optJSONArray(i) ?: continue
+                for (k in 1 until jp.length()) {
+                    val a = jp.getJSONArray(k - 1)
+                    val b = jp.getJSONArray(k)
+                    km += haversineKm(a.getDouble(0), a.getDouble(1), b.getDouble(0), b.getDouble(1))
+                    ok = true
+                }
+            }
+            if (ok) return km
+        }
+        val m = j.optDouble("marcheKm", Double.NaN)
+        if (!m.isNaN()) return m
+        return try {
+            val d = j.getJSONArray("de")
+            val a = j.getJSONArray("arr")
+            haversineKm(d.getDouble(0), d.getDouble(1), a.getDouble(0), a.getDouble(1))
+        } catch (ex: Exception) {
+            null
+        }
+    }
+
     /** Construit le billet (maquette 3) à partir d'un trajet_json. */
     fun construire(context: Context, j: JSONObject, footer: Boolean = true): LinearLayout {
         val card = LinearLayout(context).apply {
@@ -108,16 +146,22 @@ object BilletViews {
         })
         col.addView(pts)
 
-        val corr = when {
+        val pied = distancePied(j)
+        val extra = if (pied != null) {
+            libelleDistanceBrute(pied) ?: ""
+        } else when {
             transfers == 0 -> "0 correspondance"
             transfers == 1 -> "1 correspondance"
             else -> "$transfers correspondances"
         }
-        col.addView(note(
-            context,
-            "${depart.ifEmpty { "?" }} → ${arrivee.ifEmpty { "?" }} · ≈ $dureeMin min · $corr",
-            12.5f, false, 0xFF8D6E63.toInt(), top = 6
-        ))
+        val resume = buildString {
+            append(depart.ifEmpty { "?" })
+            append(" → ")
+            append(arrivee.ifEmpty { "?" })
+            append(" · ≈ $dureeMin min")
+            if (extra.isNotEmpty()) append(" · $extra")
+        }
+        col.addView(note(context, resume, 12.5f, false, 0xFF8D6E63.toInt(), top = 6))
 
         // Barre segmentée : chaque leg proportionnel à sa durée.
         val bar = LinearLayout(context).apply {
