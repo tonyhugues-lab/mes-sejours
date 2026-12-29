@@ -248,8 +248,8 @@ class CarteJournee(
         return BitmapDrawable(resources, bmp)
     }
 
-    /** Icône ronde avec l'emoji hôtel : marqueur d'hôtel. */
-    private fun iconeHotel(): Drawable = iconeEmoji("🏨")
+    /** Icône ronde avec le « H » hôtel (maquette 5, helper partagé [Icons]). */
+    private fun iconeHotel(): Drawable = Icons.hotel(map.context)
 
     /** Charge la liste des trajets sauvegardés (format tableau, ou ancien objet unique). */
     fun chargerTrace(json: String?) {

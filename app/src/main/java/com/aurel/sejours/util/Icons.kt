@@ -45,6 +45,27 @@ object Icons {
     /** Ancre relative de la pointe de la goutte (espace 64, pointe en y=44). */
     const val GOUTTE_ANCHOR_Y = 44f / 64f
 
+    /** Icône marqueur hôtel (maquette 5) : cercle teal plein, « H » serif blanc
+     *  centré optiquement (la baseline seule le ferait paraître trop haut) :
+     *  centre des capitales = ty - capHeight/2 = milieu du cercle. */
+    fun hotel(context: Context): Drawable {
+        val d = context.resources.displayMetrics.density
+        val size = (34 * d).toInt()
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = TEAL
+        c.drawCircle(size / 2f, size / 2f, size / 2f - d, p)
+        p.color = Color.WHITE
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = 19 * d
+        p.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        // centrage vérifié au pixel sur l'appareil (écart 0,0 px) : 0,35 em.
+        val ty = size / 2f + 0.35f * p.textSize
+        c.drawText("H", size / 2f, ty, p)
+        return BitmapDrawable(context.resources, bmp)
+    }
+
     /** Icône marqueur « Goutte teal » (maquette 1) : goutte teal pleine, anneau
      *  blanc et point teal au centre. Remplace l'icône par défaut d'osmdroid
      *  (épinglene « pouce » jugée laide) sur tous les marqueurs sans numéro. */

@@ -464,12 +464,11 @@ object MiniCarte {
         }
     }
 
-    /** Marqueur hôtel : rond blanc + emoji 🏨 ancré en bas (comme la carte journée). */
+    /** Marqueur hôtel : cercle teal + « H » blanc (maquette 5), ancré au centre. */
     fun iconeHotelMarker(map: MapView, g: GeoPoint): Marker = Marker(map).apply {
         position = g
-        setIcon(iconeEmoji(map.context, "🏨"))
-        // Au-dessus du point, pour ne pas masquer un numéro.
-        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+        setIcon(Icons.hotel(map.context))
+        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
     }
 
     /** Marqueurs d'une extrémité de trajet avec CONTENU : numéro d'étape si
