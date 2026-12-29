@@ -37,11 +37,11 @@ SEUIL = 0.02            # fraction de pixels différents tolérée
 EMULATOR = "emulator-5554"
 
 # Coordonnées de navigation (émulateur 1080×2340, mises à jour avec l'UI).
-T_SEJOUR = (540, 610)     # carte du séjour, écran liste
-T_JOURNEE = (540, 700)    # première journée du séjour
-T_DETAIL_ETAPE = (959, 1148)   # bouton « Détail » de la première étape
-T_CARTE_TRAJET = (540, 1350)   # carte « trajet enregistré » de la journée
-T_CHOIX_CARTE = (540, 1516)    # « Choisir sur la carte » (édition d'étape)
+T_SEJOUR = (540, 1243)     # carte du séjour, écran liste
+T_JOURNEE = (540, 1250)    # première journée du séjour
+T_DETAIL_ETAPE = (959, 1737)   # bouton « Détail » de la première étape
+T_CARTE_TRAJET = (672, 1900)   # carte « trajet enregistré » de la journée
+T_CHOIX_CARTE = (540, 1504)    # « Choisir sur la carte » (édition d'étape)
 T_MENU = (1024, 224)      # menu ⋮ de la journée
 T_TRAJETS = (786, 246)    # entrée « Trajets entre étapes » du menu
 T_PLEIN_ECRAN = (994, 832)     # bouton ⛶ de la pile de la carte journée
@@ -84,10 +84,12 @@ def ouvrir_app():
 
 
 def vers_journee():
-    """De l'écran liste : ouvre la journée de test."""
+    """De l'écran liste : ouvre la journée du séjour de test (Japon), repéré
+    par son texte plutôt que par des coordonnées figées."""
     ouvrir_app()
-    tap(*T_SEJOUR, 2)
-    tap(*T_JOURNEE, 2.5)
+    tap(*(bornes_texte("Japon") or T_SEJOUR), 2)
+    # Journée de test du séjour Japon (titre fixe ; repli : première journée).
+    tap(*(bornes_texte("Shinagawa") or T_JOURNEE), 2.5)
 
 
 def screencap_bin():
@@ -114,10 +116,26 @@ def encode_polyline(points, precision=6):
 
 
 def ui_texte():
-    """Texte visible actuellement (dump uiautomator), vide en cas d'échec."""
+    """Texte visible actuellement (dump uiautomator), vide en cas d'échec.
+    Le dump est lu depuis l'appareil : `pull` écrirait un chemin hôte inexistant."""
     sh(["uiautomator", "dump", "/sdcard/window_dump.xml"])
-    sh(["pull", "/sdcard/window_dump.xml", "/data/local/tmp/wd.xml"])
-    return sh(["cat", "/data/local/tmp/wd.xml"])
+    return sh(["cat", "/sdcard/window_dump.xml"])
+
+
+def bornes_texte(mot: str):
+    """Centroïde du premier nœud uiautomator dont le texte contient `mot`,
+    ou None : la navigation ne dépend plus de l'ordre des cartes de la liste
+    (un nouveau séjour peut passer devant)."""
+    import re
+    dump = ui_texte()
+    for node in re.finditer(r"<node\b[^>]*>", dump):
+        tag = node.group(0)
+        tm = re.search(r'text="([^"]*)"', tag)
+        bm = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+        if tm and bm and mot in tm.group(1):
+            x1, y1, x2, y2 = (int(bm.group(i)) for i in range(1, 5))
+            return (x1 + x2) // 2, (y1 + y2) // 2
+    return None
 
 
 def ecrans():
