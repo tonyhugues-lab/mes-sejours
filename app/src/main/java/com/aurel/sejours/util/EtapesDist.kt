@@ -122,6 +122,25 @@ fun libelleDistanceAvecAlerte(km: Double?, alerte: Boolean): CharSequence? {
     return if (alerte) "$base ⚠️" else base
 }
 
+/** Couples (indice précédente, indice actuelle) des segments à pied à tracer
+ *  sur la carte journée : mêmes règles que la distance affichée sur la card
+ *  étape ([idxPrecedentSegment] + position des deux étapes + distance
+ *  calculée). Sert au tracé pointillé de [CarteJournee]. */
+fun segmentsMarche(etapes: List<Etape>, hotelId: Long?): List<Pair<Int, Int>> {
+    val out = ArrayList<Pair<Int, Int>>()
+    for (position in etapes.indices) {
+        if (estTrajet(etapes[position])) continue
+        val prevIdx = idxPrecedentSegment(etapes, position, hotelId) ?: continue
+        val p = etapes[prevIdx]
+        val c = etapes[position]
+        if (p.lat == null || p.lon == null) continue
+        if (c.lat == null || c.lon == null) continue
+        if (c.marcheM == null) continue
+        out.add(prevIdx to position)
+    }
+    return out
+}
+
 /** Distance à pied (km) depuis l'étape réelle précédente, ou null : aucun calcul
  *  quand un trajet enregistré sépare les deux points, que la précédente est
  *  l'hôtel du séjour, ou qu'une position manque. */

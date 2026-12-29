@@ -6,6 +6,10 @@
         android:title="Trajets entre les points"
         app:showAsAction="never" />
     <item
+        android:id="@+id/action_segments_marche"
+        android:title="Afficher trajets à pied"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_modifier_journee"
         android:title="Modifier la journée"
         app:showAsAction="never" />

@@ -3,6 +3,7 @@ package com.aurel.sejours
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
@@ -14,6 +15,7 @@ import com.aurel.sejours.data.Journee
 import com.aurel.sejours.data.Sejour
 import com.aurel.sejours.util.Dates
 import com.aurel.sejours.util.Icons
+import com.aurel.sejours.util.segmentsMarche
 import org.json.JSONArray
 import org.json.JSONObject
 import org.osmdroid.util.BoundingBox
@@ -48,6 +50,13 @@ class CarteJournee(
     private val traces = ArrayList<Polyline>()
     private val tracesSauv = ArrayList<TraceSauve>()
 
+    // Segments de marche pointillés (bascule du menu ⋮, défaut OFF) :
+    // polylignes teal ajoutées avant les marqueurs, jamais persistées.
+    private val marches = ArrayList<Polyline>()
+    private var segmentsMarchesVisibles = false
+    private var dernieresEtapes: List<Etape> = emptyList()
+    private var dernierHotelId: Long? = null
+
     private val resources get() = map.context.resources
 
     /** Un trajet sauvegardé : identifiant, extrémités, géométrie complète. */
@@ -70,13 +79,58 @@ class CarteJournee(
         cadreFait = false
     }
 
+    /** Bascule (menu ⋮ de [JourneeActivity]) des segments de marche pointillés
+     *  entre étapes consécutives : ajoute ou retire les polylignes des
+     *  overlays. Aucune persistance — mémoire de l'Activity, défaut OFF. */
+    fun setSegmentsMarchesVisibles(visible: Boolean) {
+        segmentsMarchesVisibles = visible
+        marches.forEach { map.overlays.remove(it) }
+        marches.clear()
+        if (visible) tracerSegmentsMarches()
+        map.invalidate()
+    }
+
+    /** Trace les segments à pied (lignes droites pointillées teal) entre les
+     *  étapes consécutives couvertes par une distance calculée. Les polylignes
+     *  sont insérées avant le premier marqueur : ceux-ci restent au-dessus. */
+    private fun tracerSegmentsMarches() {
+        if (dernieresEtapes.isEmpty()) return
+        val overlays = map.overlays
+        // Index d'insertion : avant le premier marqueur, sinon en fin de liste.
+        var idx = overlays.size
+        for (i in overlays.indices) {
+            if (overlays[i] is Marker) { idx = i; break }
+        }
+        for ((pi, ci) in segmentsMarche(dernieresEtapes, dernierHotelId)) {
+            val a = dernieresEtapes[pi]
+            val c = dernieresEtapes[ci]
+            val pl = Polyline(map)
+            pl.setPoints(
+                listOf(
+                    GeoPoint(a.lat!!, a.lon!!),
+                    GeoPoint(c.lat!!, c.lon!!)
+                )
+            )
+            pl.color = Color.parseColor("#00897B")
+            pl.width = 5f
+            pl.paint.pathEffect = DashPathEffect(floatArrayOf(12f, 8f), 0f)
+            overlays.add(idx, pl)
+            idx++
+            marches.add(pl)
+        }
+    }
+
     /** Reconstruit marqueurs et polylignes, puis cadre si premier affichage. */
     fun majMarqueurs(journee: Journee, etapes: List<Etape>) {
         markers.forEach { map.overlays.remove(it) }
         markers.clear()
+        marches.forEach { map.overlays.remove(it) }
+        marches.clear()
         markerParEtapeId.clear()
         numeroParMarker.clear()
         marqueurMisEnAvant = null
+        dernieresEtapes = etapes
+        dernierHotelId = db.hotelAssocie(sejourId, journee.date)?.id
         val points = ArrayList<GeoPoint>()
         val avecCoord = ArrayList<Pair<Int, Etape>>()
         for ((i, e) in etapes.withIndex())
@@ -158,6 +212,9 @@ class CarteJournee(
             map.overlays.add(pl)
             traces.add(pl)
         }
+        // Segments de marche pointillés (s'ils sont activés) : tracés avant
+        // les marqueurs pour que ceux-ci restent au-dessus.
+        if (segmentsMarchesVisibles) tracerSegmentsMarches()
         // Les marqueurs sont ajoutés après la ligne : ils restent au-dessus.
         // Le clic ouvre la bulle « étiquette » ; le masquage au clic carte
         // vide est géré par MiniCarte.bulleSurClicVide.

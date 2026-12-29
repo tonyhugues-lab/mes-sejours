@@ -62,6 +62,9 @@ class JourneeActivity : AppCompatActivity() {
     // Hôtel du séjour couvrant la journée : ses coordonnées marquent les étapes
     // « hôtel » pour lesquelles la distance à pied précédente est masquée.
     private var hotelIdJournee: Long? = null
+    // Bascule « Afficher trajets à pied » (menu ⋮) : mémoire par instance,
+    // défaut OFF à chaque ouverture. Jamais persistée.
+    private var segmentsMarcheVisibles = false
     private val demandePermPhotos = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { accorde ->
@@ -156,13 +159,24 @@ class JourneeActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.menu_journee, menu)
+        // Défaut OFF à chaque ouverture : le titre XML initial reste juste.
+        menu.findItem(R.id.action_segments_marche)?.setTitle(titreSegmentsMarche())
         return true
     }
+
+    private fun titreSegmentsMarche() =
+        if (segmentsMarcheVisibles) "Masquer trajets à pied" else "Afficher trajets à pied"
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
             R.id.action_trajets -> {
                 ouvrirTrajets()
+                true
+            }
+            R.id.action_segments_marche -> {
+                segmentsMarcheVisibles = !segmentsMarcheVisibles
+                item.setTitle(titreSegmentsMarche())
+                carte.setSegmentsMarchesVisibles(segmentsMarcheVisibles)
                 true
             }
             R.id.action_modifier_journee -> {
