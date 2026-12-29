@@ -219,6 +219,12 @@ class JourneeActivity : AppCompatActivity() {
 
         etapes.clear()
         etapes.addAll(db.etapes(journeeId))
+        // Distances à pied : calculées et mémorisées à l'ouverture si absentes
+        // (jamais pour un segment couvert par un trajet ou précédé de l'hôtel).
+        if (db.calculerDistancesMarche(journeeId, sejourId, journee.date) > 0) {
+            etapes.clear()
+            etapes.addAll(db.etapes(journeeId))
+        }
         carte.purgerTracesOrphelines(journeeId, etapes)
         adapter.notifyDataSetChanged()
         binding.emptyEtapes.visibility = if (etapes.isEmpty()) View.VISIBLE else View.GONE

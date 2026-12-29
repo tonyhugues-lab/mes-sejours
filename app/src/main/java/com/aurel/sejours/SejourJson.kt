@@ -94,6 +94,7 @@ object SejourJson {
                 eo.putOpt("rang", e.rang)
                 eo.putOpt("trajet_json", e.trajetJson)
                 eo.putOpt("lien", e.lien)
+                eo.putOpt("marche_m", e.marcheM)
                 etapes.put(eo)
             }
             o.put("etapes", etapes)
@@ -240,7 +241,7 @@ object SejourJson {
             for (k in 0 until etapes.length()) {
                 val eo = etapes.getJSONObject(k)
                 val docNom = eo.str("document")
-                db.insertEtape(
+                val newId = db.insertEtape(
                     jid,
                     eo.str("heure"),
                     eo.str("lieu"),
@@ -253,6 +254,7 @@ object SejourJson {
                     eo.str("trajet_json"),
                     eo.str("lien")
                 )
+                eo.dbl("marche_m")?.let { db.setMarche(newId, it) }
             }
         }
         DebugLog.i("APP", "import JSON : séjour id $sid")

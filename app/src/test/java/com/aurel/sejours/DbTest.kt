@@ -47,7 +47,7 @@ class DbTest {
         // Régression v91 : une colonne oubliée au CREATE TABLE casse les SELECT.
         db.sejours() // force la création du fichier par le helper avant le PRAGMA
         val etapes = colonnes("etapes")
-        for (col in listOf("journee_id", "heure", "lat", "lon", "heure_fin", "rang", "trajet_json", "lien")) {
+        for (col in listOf("journee_id", "heure", "lat", "lon", "heure_fin", "rang", "trajet_json", "lien", "marche_m")) {
             assertTrue("colonne etapes.$col absente : $etapes", col in etapes)
         }
         val journees = colonnes("journees")
@@ -122,6 +122,24 @@ class DbTest {
         val j = db.journee(jid)
         assertNotNull(j?.traceJson)
         assertTrue(db.distanceJournee(jid) > 0.0)
+    }
+
+    @Test
+    fun distancesMarcheCalculeesEtConservees() {
+        val sid = sejourMinimal()
+        val jid = db.insertJournee(sid, "2027-06-01", "J1", null, null, null, null, null, null, null, null)
+        db.insertEtape(jid, "10:00", "A", "d", 45.9, 6.1, null)
+        db.insertEtape(jid, "11:00", "B", "d", 45.93, 6.15, null)
+        db.insertEtape(jid, "12:00", "T", "≈ trajet", null, null, null, trajetJson = "{}")
+        db.insertEtape(jid, "13:00", "C", "d", 46.0, 6.2, null)
+        // B porte la distance depuis A ; C est couvert par le trajet : pas de distance.
+        assertEquals(1, db.calculerDistancesMarche(jid, sid, "2027-06-01"))
+        val lst = db.etapes(jid)
+        assertNotNull(lst[1].marcheM)
+        assertNull(lst[3].marcheM)
+        // updateEtape ne touche pas la distance mémorisée.
+        db.updateEtape(lst[1].id, "11:30", "B2", "d", 45.93, 6.15, null)
+        assertNotNull(db.etape(lst[1].id)?.marcheM)
     }
 
     @Test

@@ -9,10 +9,10 @@ import com.aurel.sejours.DebugLog
 
 private const val ETAPE_SELECT =
     "SELECT e.id, e.journee_id, e.heure, e.lieu, e.description, e.lat, e.lon, e.document_id, d.nom, " +
-        "e.heure_fin, e.rang, e.ordre, e.trajet_json, e.lien " +
+        "e.heure_fin, e.rang, e.ordre, e.trajet_json, e.lien, e.marche_m " +
         "FROM etapes e LEFT JOIN documents d ON e.document_id = d.id "
 
-class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejours.db", null, 12) {
+class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejours.db", null, 13) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -37,7 +37,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
             "CREATE TABLE etapes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
                 "journee_id INTEGER NOT NULL, heure TEXT, lieu TEXT, description TEXT, " +
                 "lat REAL, lon REAL, document_id INTEGER, heure_fin TEXT, rang REAL, ordre REAL, " +
-                "trajet_json TEXT, lien TEXT)"
+                "trajet_json TEXT, lien TEXT, marche_m REAL)"
         )
     }
 
@@ -135,6 +135,13 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
             // v12 : lien web optionnel sur une étape (bouton « Lien » de la carte)
             try {
                 db.execSQL("ALTER TABLE etapes ADD COLUMN lien TEXT")
+            } catch (e: Exception) {
+            }
+        }
+        if (oldVersion < 13) {
+            // v13 : distance à pied (km) depuis l'étape précédente, mémorisée
+            try {
+                db.execSQL("ALTER TABLE etapes ADD COLUMN marche_m REAL")
             } catch (e: Exception) {
             }
         }
@@ -610,10 +617,11 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
         val ordre = if (c.isNull(11)) null else c.getDouble(11)
         val trajetJson = if (c.isNull(12)) null else c.getString(12)
         val lien = if (c.columnCount > 13 && !c.isNull(13)) c.getString(13) else null
+        val marche = if (c.columnCount > 14 && !c.isNull(14)) c.getDouble(14) else null
         return Etape(
             c.getLong(0), c.getLong(1), c.getString(2), c.getString(3),
             c.getString(4) ?: "", lat, lon, docId, c.getString(8),
-            c.getString(9), rang, ordre, trajetJson, lien
+            c.getString(9), rang, ordre, trajetJson, lien, marche
         )
     }
 
@@ -659,9 +667,9 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
         lat: Double?, lon: Double?, documentId: Long?,
         heureFin: String? = null, rang: Double? = null, ordre: Double? = null,
         trajetJson: String? = null, lien: String? = null
-    ) {
+    ): Long {
         val o = ordre ?: maxOrdre() + 1.0
-        writableDatabase.insert("etapes", null, ContentValues().apply {
+        return writableDatabase.insert("etapes", null, ContentValues().apply {
             put("journee_id", journeeId)
             put("heure", heure)
             put("lieu", lieu)
@@ -701,6 +709,52 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
             if (ordre != null) put("ordre", ordre)
             if (lien != null) put("lien", lien) else putNull("lien")
         }, "id = ?", arrayOf(id.toString()))
+    }
+
+    /** Distance à pied (km) mémorisée pour l'étape arrivée : segment depuis
+     *  l'étape réelle précédente (null = pas de distance : trajet entre les
+     *  deux, précédente hôtel, ou non calculée). Setter dédié : updateEtape
+     *  ne touche pas cette colonne. */
+    fun setMarche(etapeId: Long, km: Double?) {
+        writableDatabase.update("etapes", ContentValues().apply {
+            if (km != null) put("marche_m", km) else putNull("marche_m")
+        }, "id = ?", arrayOf(etapeId.toString()))
+    }
+
+    /** Calcule et mémorise les distances à pied manquantes d'une journée
+     *  (distance en ligne droite entre deux étapes réelles consécutives).
+     *  Aucun calcul — et mémorisation effacée — quand un trajet enregistré se
+     *  trouve entre les deux points ou quand la précédente est l'hôtel du
+     *  séjour. Retourne le nombre de lignes écrites. */
+    fun calculerDistancesMarche(journeeId: Long, sejourId: Long, date: String): Int {
+        val hotel = hotelAssocie(sejourId, date)
+        var n = 0
+        var prev: Etape? = null
+        var trajetEntre = false
+        for (e in etapes(journeeId)) {
+            if (e.trajetJson != null || e.description.startsWith("≈")) {
+                trajetEntre = true
+                continue
+            }
+            val p = prev
+            if (p != null) {
+                val hotelDevant = hotel != null && p.documentId == hotel.id
+                if (trajetEntre || hotelDevant || p.lat == null || p.lon == null ||
+                    e.lat == null || e.lon == null
+                ) {
+                    if (e.marcheM != null) {
+                        setMarche(e.id, null)
+                        n++
+                    }
+                } else if (e.marcheM == null) {
+                    setMarche(e.id, haversine(p.lat!!, p.lon!!, e.lat!!, e.lon!!))
+                    n++
+                }
+            }
+            trajetEntre = false
+            prev = e
+        }
+        return n
     }
 
     fun deleteEtape(id: Long) {

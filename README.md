@@ -6,7 +6,7 @@ Application Android (en français) pour préparer et raconter des voyages : séj
 
 - **Séjours** : nom, dates, pays, carte recentrée, image de couverture (photo ou recherche en ligne).
 - **Journées** : une journée par date, avec son propre titre, sa propre image de couverture et le tracé de la journée (points réels, pas de trait à vol d'oiseau).
-- **Étapes** : heure (et heure de fin), lieu, description, géolocalisation, ordre personnalisé ; une étape peut être liée à un document.
+- **Étapes** : heure (et heure de fin), lieu, description, géolocalisation, ordre personnalisé ; une étape peut être liée à un document. Distance à pied mémorisée depuis l'étape précédente (affichée sur sa carte, jamais quand un trajet relie les deux points ni quand la précédente est l'hôtel ; calculée à l'ouverture de la journée et exportée en JSON).
 - **Documents** : billets d'avion, hôtels, spectacles, transports, restaurants, visites, autres — avec fichier joint (image, PDF…), notes et GPS. Clic sur le document d'une étape → menu **Voir** / **Modifier** ; les images s'ouvrent dans une visionneuse zoomable (pincement, double-tap).
 - **Trajets** : liaison réelle entre deux points (transports en commun via MOTIS, repli OSRM à pied/voiture), heure de départ choisie, géométrie tracée sur la carte, billets enrichis et legs japonais traduits en français (MyMemory, avec cache disque). Aucun trait n'est tracé si aucun trajet n'est défini.
 - **Cartes** : osmdroid, marqueurs au-dessus des tracés, sélecteur de point sur carte.
@@ -53,7 +53,8 @@ Application Android (en français) pour préparer et raconter des voyages : séj
             "document": "Carte Roppongi Hills",
             "trajet_json": "… (facultatif)",
             "rang": 0.5,
-            "ordre": 1
+            "ordre": 1,
+            "marche_m": 1.2
           }
         ]
       }
@@ -70,8 +71,8 @@ L'import accepte `journees` dans `sejour` ou à la racine, préserve les donnée
 
 - Kotlin, minSdk 24, target/compileSdk 34, AGP 8.5.2, Kotlin 1.9.24, Gradle 8.9, JDK 17.
 - UI : AppCompat + Material + RecyclerView ; cartes : osmdroid 6.1.20.
-- Données : SQLite (`SQLiteOpenHelper`, schéma v11) avec migrations incrémentales — les bases existantes sont préservées ; fichiers joints dans `filesDir/docs/`, couvertures dans `filesDir/couvertures/` (FileProvider).
-- Permissions : `INTERNET`, `ACCESS_NETWORK_STATE`, `REQUEST_INSTALL_PACKAGES` (mise à jour auto).
+- Données : SQLite (`SQLiteOpenHelper`, schéma v13) avec migrations incrémentales — les bases existantes sont préservées ; fichiers joints dans `filesDir/docs/`, couvertures dans `filesDir/couvertures/` (FileProvider).
+- Permissions : `INTERNET`, `ACCESS_NETWORK_STATE`, `REQUEST_INSTALL_PACKAGES` (mise à jour auto), `READ_MEDIA_IMAGES` / `READ_EXTERNAL_STORAGE` ≤ 32 et `ACCESS_MEDIA_LOCATION` (photos des étapes).
 - Trajets : API MOTIS (GTFS japonais) + OSRM ; traduction des libellés via MyMemory avec cache disque.
 - Mise à jour auto : lecture de `releases/latest` sur GitHub, comparaison du tag `vN` au `versionCode`, téléchargement et installation via FileProvider.
 

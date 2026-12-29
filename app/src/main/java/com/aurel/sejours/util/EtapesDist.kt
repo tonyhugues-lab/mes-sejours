@@ -2,48 +2,33 @@ package com.aurel.sejours.util
 
 import com.aurel.sejours.data.Etape
 import java.util.Locale
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
 
-/** Distance à vol d'oiseau (km) entre deux points GPS (haversine). */
-fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-    val r = 6371.0
-    val dLat = Math.toRadians(lat2 - lat1)
-    val dLon = Math.toRadians(lon2 - lon1)
-    val h = sin(dLat / 2) * sin(dLat / 2) +
-        cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
-        sin(dLon / 2) * sin(dLon / 2)
-    return r * 2 * atan2(Math.sqrt(h), Math.sqrt(1 - h))
-}
-
-/** Distance à pied affichée sur une carte étape, ou null si la ligne est masquée :
- *  masquée quand il n'y a pas d'étape précédente (les trajets ne comptent pas),
- *  que la précédente est l'hôtel du séjour, qu'une position manque, ou que le
- *  segment est trop court (< 50 m, même seuil que le chip km de la journée). */
+/** Distance à pied affichée sur une carte étape (km mémorisés dans
+ *  etapes.marche_m), ou null si la ligne est masquée : masquée quand il n'y a
+ *  pas d'étape précédente (les trajets ne comptent pas), qu'un trajet
+ *  enregistré se trouve entre les deux points, que la précédente est l'hôtel
+ *  du séjour, que la distance n'est pas encore calculée, ou que le segment est
+ *  trop court (< 50 m, même seuil que le chip km de la journée). */
 fun libelleDistanceAvant(
     etapes: List<Etape>,
     position: Int,
     hotelId: Long?
 ): String? {
     if (position <= 0) return null
-    var prev: Etape? = null
+    var prevIdx = -1
     for (j in position - 1 downTo 0) {
-        val ej = etapes[j]
-        val trajet = ej.trajetJson != null || ej.description.startsWith("≈")
-        if (!trajet) {
-            prev = ej
+        if (!estTrajet(etapes[j])) {
+            prevIdx = j
             break
         }
     }
-    val p = prev ?: return null
+    if (prevIdx < 0) return null
+    val p = etapes[prevIdx]
     if (hotelId != null && p.documentId == hotelId) return null
-    val a = etapes[position]
-    val al = a.lat ?: return null
-    val alo = a.lon ?: return null
-    val pl = p.lat ?: return null
-    val plo = p.lon ?: return null
-    val km = haversineKm(al, alo, pl, plo)
+    for (j in prevIdx + 1 until position) {
+        if (estTrajet(etapes[j])) return null
+    }
+    val km = etapes[position].marcheM ?: return null
     if (km < 0.05) return null
     return if (km < 1) {
         "🚶 ≈ ${Math.round(km * 1000)} m de l'étape précédente"
@@ -51,3 +36,5 @@ fun libelleDistanceAvant(
         "🚶 ≈ " + String.format(Locale.FRANCE, "%.1f km de l'étape précédente", km)
     }
 }
+
+private fun estTrajet(e: Etape) = e.trajetJson != null || e.description.startsWith("≈")

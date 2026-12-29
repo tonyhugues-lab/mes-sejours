@@ -13,51 +13,64 @@ class EtapesDistTest {
         lat: Double? = null,
         lon: Double? = null,
         trajet: Boolean = false,
-        docId: Long? = null
+        docId: Long? = null,
+        marche: Double? = null
     ) = Etape(
         id = id, journeeId = 1, ordre = id.toDouble(), lieu = "E$id",
         heure = null, heureFin = null, description = if (trajet) "≈ trajet" else "",
         lat = lat, lon = lon, lien = null, trajetJson = if (trajet) "{}" else null,
-        documentId = docId, documentNom = null
+        documentId = docId, documentNom = null, marcheM = marche
     )
 
     @Test
     fun `pas d'étape précédente = pas de ligne`() {
-        assertNull(libelleDistanceAvant(listOf(etape(1, 48.8, 2.3)), 0, null))
+        assertNull(libelleDistanceAvant(listOf(etape(1, 48.8, 2.3, marche = 1.2)), 0, null))
     }
 
     @Test
-    fun `trajets ignorés pour la précédente`() {
-        val lst = listOf(
-            etape(1, 48.8, 2.3), etape(2, trajet = true), etape(3, 48.81, 2.3)
-        )
-        val s = libelleDistanceAvant(lst, 2, null)
-        assertEquals("🚶 ≈ 1,1 km de l'étape précédente", s)
-    }
-
-    @Test
-    fun `précédente hôtel = masquée`() {
-        val lst = listOf(etape(1, 48.8, 2.3, docId = 7), etape(2, 48.9, 2.3))
-        assertNull(libelleDistanceAvant(lst, 1, 7))
-        // Sans hôtel dans le séjour, la ligne revient.
+    fun `distance mémorisée format kilomètres`() {
+        val lst = listOf(etape(1, 48.8, 2.3), etape(2, 48.9, 2.3, marche = 11.119))
         assertEquals("🚶 ≈ 11,1 km de l'étape précédente", libelleDistanceAvant(lst, 1, null))
     }
 
     @Test
-    fun `position manquante = masquée`() {
-        val lst = listOf(etape(1), etape(2, 48.9, 2.4))
+    fun `distance mémorisée format mètres`() {
+        val lst = listOf(etape(1, 48.8, 2.3), etape(2, 48.805, 2.3, marche = 0.5559))
+        assertEquals("🚶 ≈ 556 m de l'étape précédente", libelleDistanceAvant(lst, 1, null))
+    }
+
+    @Test
+    fun `trajets ignorés pour chercher la précédente`() {
+        val lst = listOf(
+            etape(1, trajet = true), etape(2, 48.8, 2.3), etape(3, 48.81, 2.3, marche = 1.112)
+        )
+        assertEquals("🚶 ≈ 1,1 km de l'étape précédente", libelleDistanceAvant(lst, 2, null))
+    }
+
+    @Test
+    fun `trajet entre les deux = pas de distance`() {
+        val lst = listOf(
+            etape(1, 48.8, 2.3), etape(2, trajet = true), etape(3, 48.81, 2.3, marche = 1.112)
+        )
+        // Le segment 1→3 est couvert par le trajet 2 : pas de distance à pied.
+        assertNull(libelleDistanceAvant(lst, 2, null))
+    }
+
+    @Test
+    fun `précédente hôtel = masquée`() {
+        val lst = listOf(etape(1, 48.8, 2.3, docId = 7, marche = 11.119), etape(2, 48.9, 2.3, marche = 11.119))
+        assertNull(libelleDistanceAvant(lst, 1, 7))
+    }
+
+    @Test
+    fun `distance non calculée = masquée`() {
+        val lst = listOf(etape(1, 48.8, 2.3), etape(2, 48.9, 2.3))
         assertNull(libelleDistanceAvant(lst, 1, null))
     }
 
     @Test
     fun `segment trop court = masquée`() {
-        val lst = listOf(etape(1, 48.8, 2.3), etape(2, 48.8001, 2.3001))
+        val lst = listOf(etape(1, 48.8, 2.3), etape(2, 48.8001, 2.3001, marche = 0.011))
         assertNull(libelleDistanceAvant(lst, 1, null))
-    }
-
-    @Test
-    fun `format mètres et kilomètres`() {
-        val lst = listOf(etape(1, 48.8, 2.3), etape(2, 48.805, 2.3))
-        assertEquals("🚶 ≈ 556 m de l'étape précédente", libelleDistanceAvant(lst, 1, null))
     }
 }
