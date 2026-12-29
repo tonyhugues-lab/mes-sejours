@@ -22,6 +22,7 @@ import com.aurel.sejours.databinding.ItemEtapeBinding
 import com.aurel.sejours.databinding.ItemEtapeTrajetBinding
 import com.aurel.sejours.util.Dates
 import com.aurel.sejours.util.decoderEchantillonne
+import com.aurel.sejours.util.libelleDistanceAvant
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -53,6 +54,9 @@ class JourneeActivity : AppCompatActivity() {
 
     // Photos de la galerie correspondant aux étapes de la journée (jamais exportées).
     private var photosJour: List<PhotoGalerie> = emptyList()
+    // Hôtel du séjour couvrant la journée : ses coordonnées marquent les étapes
+    // « hôtel » pour lesquelles la distance à pied précédente est masquée.
+    private var hotelIdJournee: Long? = null
     private val demandePermPhotos = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { accorde ->
@@ -207,6 +211,7 @@ class JourneeActivity : AppCompatActivity() {
             return
         }
         journee = j
+        hotelIdJournee = db.hotelAssocie(sejourId, journee.date)?.id
         carte.chargerTrace(j.traceJson)
         chargerPhotos()
         supportActionBar?.title = journee.nom?.let { "$it — ${Dates.longFr(j.date)}" }
@@ -409,6 +414,11 @@ class JourneeActivity : AppCompatActivity() {
             b.tvLieu.visibility = if (e.lieu.isNullOrEmpty()) View.GONE else View.VISIBLE
             b.tvDescription.text = e.description
             b.tvDescription.visibility = if (e.description.isEmpty()) View.GONE else View.VISIBLE
+            // Distance à pied depuis la précédente étape (masquée si la
+            // précédente est l'hôtel du séjour : voir util.EtapesDist).
+            val dist = libelleDistanceAvant(etapes, position, hotelIdJournee)
+            b.tvDistance.text = dist ?: ""
+            b.tvDistance.visibility = if (dist == null) View.GONE else View.VISIBLE
             val trajet = estTrajet(e)
             b.card.setCardBackgroundColor(if (trajet) couleurTrajet else couleurNormale)
             val aDoc = e.documentId != null && e.documentNom != null
