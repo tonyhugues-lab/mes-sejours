@@ -31,9 +31,9 @@ fun libelleDistanceAvant(
     val km = etapes[position].marcheM ?: return null
     if (km < 0.05) return null
     return if (km < 1) {
-        "🚶 ≈ ${Math.round(km * 1000)} m de l'étape précédente"
+        "🚶 ${Math.round(km * 1000)} m"
     } else {
-        "🚶 ≈ " + String.format(Locale.FRANCE, "%.1f km de l'étape précédente", km)
+        "🚶 " + String.format(Locale.FRANCE, "%.1f km", km)
     }
 }
 

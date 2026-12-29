@@ -30,13 +30,13 @@ class EtapesDistTest {
     @Test
     fun `distance mémorisée format kilomètres`() {
         val lst = listOf(etape(1, 48.8, 2.3), etape(2, 48.9, 2.3, marche = 11.119))
-        assertEquals("🚶 ≈ 11,1 km de l'étape précédente", libelleDistanceAvant(lst, 1, null))
+        assertEquals("🚶 11,1 km", libelleDistanceAvant(lst, 1, null))
     }
 
     @Test
     fun `distance mémorisée format mètres`() {
         val lst = listOf(etape(1, 48.8, 2.3), etape(2, 48.805, 2.3, marche = 0.5559))
-        assertEquals("🚶 ≈ 556 m de l'étape précédente", libelleDistanceAvant(lst, 1, null))
+        assertEquals("🚶 556 m", libelleDistanceAvant(lst, 1, null))
     }
 
     @Test
@@ -44,7 +44,7 @@ class EtapesDistTest {
         val lst = listOf(
             etape(1, trajet = true), etape(2, 48.8, 2.3), etape(3, 48.81, 2.3, marche = 1.112)
         )
-        assertEquals("🚶 ≈ 1,1 km de l'étape précédente", libelleDistanceAvant(lst, 2, null))
+        assertEquals("🚶 1,1 km", libelleDistanceAvant(lst, 2, null))
     }
 
     @Test
