@@ -425,6 +425,9 @@ class JourneeActivity : AppCompatActivity() {
             val dist = libelleDistanceAvant(etapes, position, hotelIdJournee)
             b.tvDistance.text = dist ?: ""
             b.tvDistance.visibility = if (dist == null) View.GONE else View.VISIBLE
+            // Sans distance, la première puce colle au bord gauche.
+            (b.btnDoc.layoutParams as android.view.ViewGroup.MarginLayoutParams).leftMargin =
+                if (dist == null) 0 else (8 * resources.displayMetrics.density).toInt()
             val trajet = estTrajet(e)
             b.card.setCardBackgroundColor(if (trajet) couleurTrajet else couleurNormale)
             val aDoc = e.documentId != null && e.documentNom != null

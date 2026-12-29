@@ -53,10 +53,21 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
+                <!-- La distance à pied passe toujours en premier, à gauche,
+                     avant les puces document/photos/lien. -->
+                <TextView
+                    android:id="@+id/tvDistance"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
+
                 <TextView
                     android:id="@+id/btnDoc"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
                     android:background="@drawable/bg_tag_doc"
                     android:paddingStart="10dp"
                     android:paddingEnd="10dp"
@@ -90,15 +101,6 @@
                     android:paddingBottom="3dp"
                     android:text="🔗 Lien"
                     android:textColor="@color/teal_700"
-                    android:textSize="11sp"
-                    android:visibility="gone" />
-
-                <TextView
-                    android:id="@+id/tvDistance"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:textColor="?android:attr/textColorSecondary"
                     android:textSize="11sp"
                     android:visibility="gone" />
 
