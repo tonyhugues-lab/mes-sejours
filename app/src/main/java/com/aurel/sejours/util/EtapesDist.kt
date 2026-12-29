@@ -16,6 +16,15 @@ fun libelleDistanceAvant(
     position: Int,
     hotelId: Long?
 ): String? {
+    val idx = idxPrecedentSegment(etapes, position, hotelId) ?: return null
+    val km = etapes[position].marcheM ?: return null
+    return libelleDistance(km)
+}
+
+/** Index de l'étape réelle précédente pour le segment à pied : null si le
+ *  segment est masqué (pas de précédente, précédente = hôtel du séjour ou
+ *  trajet enregistré entre les deux points). */
+fun idxPrecedentSegment(etapes: List<Etape>, position: Int, hotelId: Long?): Int? {
     if (position <= 0) return null
     var prevIdx = -1
     for (j in position - 1 downTo 0) {
@@ -30,8 +39,7 @@ fun libelleDistanceAvant(
     for (j in prevIdx + 1 until position) {
         if (estTrajet(etapes[j])) return null
     }
-    val km = etapes[position].marcheM ?: return null
-    return libelleDistance(km)
+    return prevIdx
 }
 
 /** Distance à pied (km) entre deux points GPS (haversine). */
@@ -102,20 +110,8 @@ fun marcheImpossible(km: Double?, finPrev: String?, debCur: String?): Boolean {
 /** Variante « card étape » : même règle avec le km mémorisé et les heures des
  *  deux étapes (fin de la précédente = heureFin ou heure ; début = heure). */
 fun marcheImpossibleAvant(etapes: List<Etape>, position: Int, hotelId: Long?): Boolean {
-    if (position <= 0) return false
-    var prevIdx = -1
-    for (j in position - 1 downTo 0) {
-        if (!estTrajet(etapes[j])) {
-            prevIdx = j
-            break
-        }
-    }
-    if (prevIdx < 0) return false
-    val p = etapes[prevIdx]
-    if (hotelId != null && p.documentId == hotelId) return false
-    for (j in prevIdx + 1 until position) {
-        if (estTrajet(etapes[j])) return false
-    }
+    val idx = idxPrecedentSegment(etapes, position, hotelId) ?: return false
+    val p = etapes[idx]
     return marcheImpossible(etapes[position].marcheM, p.heureFin ?: p.heure, etapes[position].heure)
 }
 

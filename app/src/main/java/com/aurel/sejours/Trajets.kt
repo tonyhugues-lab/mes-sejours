@@ -183,6 +183,18 @@ object Trajets {
         }
     }
 
+    /** Distance à pied (km) via OSRM (`overview=false` : durée/distance
+     *  seulement), null si indisponible. Sert à affiner les segments entre
+     *  étapes consécutives (vrai tracé plutôt qu'à vol d'oiseau). */
+    fun distancePiedKm(
+        flat: Double, flon: Double, tlat: Double, tlon: Double
+    ): Double? = try {
+        osrmRoute(flat, flon, tlat, tlon, overview = false)?.getDouble("distance")?.div(1000.0)
+    } catch (ex: Exception) {
+        DebugLog.e("TRAJETS", "distancePiedKm : réponse OSRM illisible", ex)
+        null
+    }
+
     private fun isoLocal(dateIso: String, hhmm: String, offset: String): String =
         "${dateIso}T$hhmm:00$offset"
 

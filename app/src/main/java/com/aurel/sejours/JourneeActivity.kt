@@ -21,12 +21,13 @@ import com.aurel.sejours.databinding.ActivityJourneeBinding
 import com.aurel.sejours.databinding.ItemEtapeBinding
 import com.aurel.sejours.databinding.ItemEtapeTrajetBinding
 import com.aurel.sejours.util.Dates
+import com.aurel.sejours.util.DistancesPied
 import com.aurel.sejours.util.decoderEchantillonne
-import com.aurel.sejours.util.libelleDistanceAvant
+import com.aurel.sejours.util.idxPrecedentSegment
 import com.aurel.sejours.util.libelleDistanceAvecAlerte
 import com.aurel.sejours.util.libelleDistanceBrute
 import com.aurel.sejours.util.haversineKm
-import com.aurel.sejours.util.marcheImpossibleAvant
+import com.aurel.sejours.util.marcheImpossible
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -426,14 +427,44 @@ class JourneeActivity : AppCompatActivity() {
             b.tvDescription.visibility = if (e.description.isEmpty()) View.GONE else View.VISIBLE
             // Distance à pied depuis la précédente étape (masquée si la
             // précédente est l'hôtel du séjour : voir util.EtapesDist).
-            val dist = libelleDistanceAvant(etapes, position, hotelIdJournee)
-            val alerte = marcheImpossibleAvant(etapes, position, hotelIdJournee)
-            b.tvDistance.text =
-                libelleDistanceAvecAlerte(etapes[position].marcheM, alerte) ?: ""
-            b.tvDistance.visibility = if (dist == null) View.GONE else View.VISIBLE
+            val idxPrev = idxPrecedentSegment(etapes, position, hotelIdJournee)
+            val pLat = etapes.getOrNull(idxPrev ?: -1)?.lat
+            val pLon = etapes.getOrNull(idxPrev ?: -1)?.lon
+            // Distance réelle OSRM si déjà calculée ; « … » pendant le routage.
+            val km = if (pLat != null && pLon != null && e.lat != null && e.lon != null) {
+                DistancesPied.kmConnue(pLat, pLon, e.lat, e.lon)
+            } else null
+            b.tvDistance.visibility = if (idxPrev == null) View.GONE else View.VISIBLE
+            b.tvDistance.text = when {
+                idxPrev == null -> ""
+                km != null -> {
+                    val ph = etapes[idxPrev].heureFin ?: etapes[idxPrev].heure
+                    libelleDistanceAvecAlerte(
+                        km, marcheImpossible(km, ph, e.heure)
+                    ) ?: ""
+                }
+                else -> "…"
+            }
+            // Routage OSRM du segment (≤ 2 km à vol d'oiseau) puis persistance.
+            if (idxPrev != null && km == null &&
+                pLat != null && pLon != null && e.lat != null && e.lon != null
+            ) {
+                DistancesPied.demande(pLat, pLon, e.lat, e.lon) { reel ->
+                    // 0 m est une valeur valide (positions identiques).
+                    if (reel >= 0) {
+                        val actuelle = e.marcheM
+                        if (actuelle == null || Math.abs(reel - actuelle) > 0.001) {
+                            db.setMarche(e.id, reel)
+                        }
+                        // Différé : un notifyItemChanged pendant le layout
+                        // (callback synchrone au bind) fait planter RecyclerView.
+                        b.root.post { notifyItemChanged(position) }
+                    }
+                }
+            }
             // Sans distance, la première puce colle au bord gauche.
             (b.btnDoc.layoutParams as android.view.ViewGroup.MarginLayoutParams).leftMargin =
-                if (dist == null) 0 else (8 * resources.displayMetrics.density).toInt()
+                if (idxPrev == null) 0 else (8 * resources.displayMetrics.density).toInt()
             val trajet = estTrajet(e)
             b.card.setCardBackgroundColor(if (trajet) couleurTrajet else couleurNormale)
             val aDoc = e.documentId != null && e.documentNom != null
