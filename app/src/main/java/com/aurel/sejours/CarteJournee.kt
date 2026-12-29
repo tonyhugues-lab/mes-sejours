@@ -16,6 +16,7 @@ import com.aurel.sejours.data.Sejour
 import com.aurel.sejours.util.Dates
 import com.aurel.sejours.util.DistancesPied
 import com.aurel.sejours.util.Icons
+import com.aurel.sejours.util.encodeTrame
 import com.aurel.sejours.util.segmentsMarche
 import org.json.JSONArray
 import org.json.JSONObject
@@ -109,7 +110,7 @@ class CarteJournee(
         // Segments sans géométrie en cache : droites d'abord, puis demandes
         // OSRM APRÈS la boucle (le callback peut riposter de façon synchrone
         // et re-tracer ; il ne doit pas modifier la liste en cours de tracé).
-        val aDemander = ArrayList<DoubleArray>()
+        val aDemander = ArrayList<DemandeTrame>()
         for ((pi, ci) in segmentsMarche(dernieresEtapes, dernierHotelId)) {
             val a = dernieresEtapes[pi]
             val c = dernieresEtapes[ci]
@@ -121,7 +122,7 @@ class CarteJournee(
             val pts = if (trame != null && trame.size >= 2) {
                 trame.map { GeoPoint(it[0], it[1]) }
             } else {
-                aDemander.add(doubleArrayOf(al, alo, cl, co))
+                aDemander.add(DemandeTrame(al, alo, cl, co, c.id))
                 listOf(GeoPoint(al, alo), GeoPoint(cl, co))
             }
             val pl = Polyline(map)
@@ -133,16 +134,19 @@ class CarteJournee(
             idx++
             marches.add(pl)
         }
-        for (p in aDemander) demandeTrameSegment(p[0], p[1], p[2], p[3])
+        for (d in aDemander) demandeTrameSegment(d)
     }
 
-    /** Demande la géométrie OSRM d'un segment ; au retour sur le thread
-     *  principal, re-trace les segments à pied seulement si la trame est
-     *  non nulle, la bascule est toujours active et la carte affichée
-     *  (sinon la droite tracée reste en place, sans boucle). */
-    private fun demandeTrameSegment(al: Double, alo: Double, cl: Double, co: Double) {
-        DistancesPied.demandeTrame(al, alo, cl, co) { trame ->
+    /** Demande la géométrie OSRM d'un segment ; à l'arrivée, la trame est
+     *  persistée sur l'étape d'arrivée (même convention que marche_m, pour
+     *  ne pas la re-router à la prochaine ouverture), puis les segments sont
+     *  re-tracés seulement si la trame est non nulle, la bascule est toujours
+     *  active et la carte affichée (sinon la droite tracée reste en place,
+     *  sans boucle). */
+    private fun demandeTrameSegment(d: DemandeTrame) {
+        DistancesPied.demandeTrame(d.al, d.alo, d.cl, d.co) { trame ->
             if (trame == null) return@demandeTrame
+            db.setTrame(d.etapeId, encodeTrame(trame))
             if (!segmentsMarchesVisibles || !map.isShown) return@demandeTrame
             marches.forEach { map.overlays.remove(it) }
             marches.clear()
@@ -150,6 +154,16 @@ class CarteJournee(
             map.invalidate()
         }
     }
+
+    /** Segment à pied sans géométrie en cache : extrémités + étape arrivée
+     *  (pour persister la trame OSRM à son retour). */
+    private data class DemandeTrame(
+        val al: Double,
+        val alo: Double,
+        val cl: Double,
+        val co: Double,
+        val etapeId: Long
+    )
 
     /** Reconstruit marqueurs et polylignes, puis cadre si premier affichage. */
     fun majMarqueurs(journee: Journee, etapes: List<Etape>) {

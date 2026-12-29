@@ -9,10 +9,10 @@ import com.aurel.sejours.DebugLog
 
 private const val ETAPE_SELECT =
     "SELECT e.id, e.journee_id, e.heure, e.lieu, e.description, e.lat, e.lon, e.document_id, d.nom, " +
-        "e.heure_fin, e.rang, e.ordre, e.trajet_json, e.lien, e.marche_m " +
+        "e.heure_fin, e.rang, e.ordre, e.trajet_json, e.lien, e.marche_m, e.trame_json " +
         "FROM etapes e LEFT JOIN documents d ON e.document_id = d.id "
 
-class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejours.db", null, 13) {
+class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejours.db", null, 14) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -37,7 +37,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
             "CREATE TABLE etapes (id INTEGER PRIMARY KEY AUTOINCREMENT, " +
                 "journee_id INTEGER NOT NULL, heure TEXT, lieu TEXT, description TEXT, " +
                 "lat REAL, lon REAL, document_id INTEGER, heure_fin TEXT, rang REAL, ordre REAL, " +
-                "trajet_json TEXT, lien TEXT, marche_m REAL)"
+                "trajet_json TEXT, lien TEXT, marche_m REAL, trame_json TEXT)"
         )
     }
 
@@ -142,6 +142,14 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
             // v13 : distance à pied (km) depuis l'étape précédente, mémorisée
             try {
                 db.execSQL("ALTER TABLE etapes ADD COLUMN marche_m REAL")
+            } catch (e: Exception) {
+            }
+        }
+        if (oldVersion < 14) {
+            // v14 : géométrie OSRM du segment à pied (trame), évite de
+            // re-router un segment déjà calculé à l'ouverture
+            try {
+                db.execSQL("ALTER TABLE etapes ADD COLUMN trame_json TEXT")
             } catch (e: Exception) {
             }
         }
@@ -618,10 +626,11 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
         val trajetJson = if (c.isNull(12)) null else c.getString(12)
         val lien = if (c.columnCount > 13 && !c.isNull(13)) c.getString(13) else null
         val marche = if (c.columnCount > 14 && !c.isNull(14)) c.getDouble(14) else null
+        val trameJson = if (c.columnCount > 15 && !c.isNull(15)) c.getString(15) else null
         return Etape(
             c.getLong(0), c.getLong(1), c.getString(2), c.getString(3),
             c.getString(4) ?: "", lat, lon, docId, c.getString(8),
-            c.getString(9), rang, ordre, trajetJson, lien, marche
+            c.getString(9), rang, ordre, trajetJson, lien, marche, trameJson
         )
     }
 
@@ -721,11 +730,37 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
         }, "id = ?", arrayOf(etapeId.toString()))
     }
 
+    /** Géométrie OSRM du chemin piéton mémorisée pour l'étape arrivée : JSON
+     *  compact de couples [lat, lon] (voir encodeTrame), même convention que
+     *  [setMarche]. Setter dédié : updateEtape ne touche pas cette colonne.
+     *  null efface la trame (segment masqué ou position modifiée). */
+    fun setTrame(etapeId: Long, trameJson: String?) {
+        writableDatabase.update("etapes", ContentValues().apply {
+            if (trameJson != null) put("trame_json", trameJson) else putNull("trame_json")
+        }, "id = ?", arrayOf(etapeId.toString()))
+    }
+
+    /** Efface la trame mémorisée de la première étape réelle qui suit l'étape
+     *  donnée : le segment qui part de cette étape vers la suivante a changé
+     *  de paire de points, sa géométrie OSRM ne correspond plus (le routage
+     *  sera refait à l'ouverture). */
+    fun effacerTrameEtapeSuivante(journeeId: Long, etapeId: Long) {
+        val lst = etapes(journeeId)
+        val idx = lst.indexOfFirst { it.id == etapeId }
+        if (idx < 0) return
+        for (j in idx + 1 until lst.size) {
+            val suiv = lst[j]
+            if (suiv.trajetJson != null || suiv.description.startsWith("≈")) continue
+            if (suiv.trameJson != null) setTrame(suiv.id, null)
+            return
+        }
+    }
+
     /** Calcule et mémorise les distances à pied manquantes d'une journée
      *  (distance en ligne droite entre deux étapes réelles consécutives).
-     *  Aucun calcul — et mémorisation effacée — quand un trajet enregistré se
-     *  trouve entre les deux points ou quand la précédente est l'hôtel du
-     *  séjour. Retourne le nombre de lignes écrites. */
+     *  Aucun calcul — et mémorisation effacée (distance et trame) — quand un
+     *  trajet enregistré se trouve entre les deux points ou quand la
+     *  précédente est l'hôtel du séjour. Retourne le nombre de lignes écrites. */
     fun calculerDistancesMarche(journeeId: Long, sejourId: Long, date: String): Int {
         val hotel = hotelAssocie(sejourId, date)
         var n = 0
@@ -742,8 +777,10 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
                 if (trajetEntre || hotelDevant || p.lat == null || p.lon == null ||
                     e.lat == null || e.lon == null
                 ) {
-                    if (e.marcheM != null) {
+                    // Segment masqué : distance et trame effacées ensemble.
+                    if (e.marcheM != null || e.trameJson != null) {
                         setMarche(e.id, null)
+                        setTrame(e.id, null)
                         n++
                     }
                 } else if (e.marcheM == null) {
@@ -759,6 +796,9 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
 
     fun deleteEtape(id: Long) {
         val e = etape(id)
+        // Le segment qui partait de cette étape vers la réelle étape suivante a
+        // changé de paire de points : sa trame mémorisée est périmée.
+        if (e != null) effacerTrameEtapeSuivante(e.journeeId, id)
         writableDatabase.delete("etapes", "id = ?", arrayOf(id.toString()))
         // Un trajet enregistré emporte son tracé sur la carte.
         val traceId = e?.trajetJson?.let {

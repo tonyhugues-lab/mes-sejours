@@ -1,8 +1,11 @@
 package com.aurel.sejours
 
 import com.aurel.sejours.util.DistancesPied
+import com.aurel.sejours.util.SegmentTrame
+import com.aurel.sejours.util.encodeTrame
 import com.aurel.sejours.util.haversineKm
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Before
@@ -164,5 +167,85 @@ class DistancesPiedTest {
         DistancesPied.demandeTrame(48.8, 2.3, 48.95, 2.35) { appele = true }
         assertEquals(true, appele)
         assertEquals(0, appels) // pas de routage au-delà du seuil
+    }
+
+    // ------------------------------------- pré-remplissage depuis la base
+
+    @Test
+    fun `peuplerCacheTrame sert km et trame sans aucun appel`() {
+        var appels = 0
+        DistancesPied.recuperateur = { _, _, _, _ ->
+            appels++
+            9.9
+        }
+        DistancesPied.recuperateurTrame = { _, _, _, _ ->
+            appels++
+            null
+        }
+        val trame = listOf(
+            doubleArrayOf(48.8, 2.3),
+            doubleArrayOf(48.805, 2.305),
+            doubleArrayOf(48.81, 2.31)
+        )
+        DistancesPied.peuplerCacheTrame(
+            listOf(
+                SegmentTrame(
+                    48.8, 2.3, 48.81, 2.31,
+                    marcheM = 1.2, trameJson = encodeTrame(trame)
+                )
+            )
+        )
+        // km mémorisés servis sans réseau simulé.
+        assertEquals(1.2, DistancesPied.kmConnue(48.8, 2.3, 48.81, 2.31)!!, 1e-9)
+        assertEquals(1.2, DistancesPied.distanceSync(48.8, 2.3, 48.81, 2.31)!!, 1e-9)
+        // trame décodée servie sans réseau simulé.
+        val t = DistancesPied.trameSync(48.8, 2.3, 48.81, 2.31)
+        assertNotNull(t)
+        assertEquals(3, t!!.size)
+        assertEquals(48.805, t[1][0], 1e-6)
+        assertEquals(0, appels)
+    }
+
+    @Test
+    fun `peuplerCacheTrame ignore non routé au-delà du seuil et illisible`() {
+        var appels = 0
+        DistancesPied.recuperateur = { _, _, _, _ ->
+            appels++
+            9.9
+        }
+        DistancesPied.recuperateurTrame = { _, _, _, _ ->
+            appels++
+            null
+        }
+        // Jamais routé (pas de JSON) : caches laissés vides, le routage OSRM
+        // reste possible à la demande.
+        DistancesPied.peuplerCacheTrame(
+            listOf(SegmentTrame(48.8, 2.3, 48.81, 2.31, marcheM = 0.5, trameJson = null))
+        )
+        assertNull(DistancesPied.kmConnue(48.8, 2.3, 48.81, 2.31))
+        assertNull(DistancesPied.trameConnue(48.8, 2.3, 48.81, 2.31))
+        // Au-delà du seuil : trame JSON ignorée même si présente.
+        DistancesPied.peuplerCacheTrame(
+            listOf(
+                SegmentTrame(
+                    48.8, 2.3, 48.95, 2.35, marcheM = 18.0,
+                    trameJson = encodeTrame(
+                        listOf(doubleArrayOf(48.8, 2.3), doubleArrayOf(48.95, 2.35))
+                    )
+                )
+            )
+        )
+        assertNull(DistancesPied.trameConnue(48.8, 2.3, 48.95, 2.35))
+        // JSON illisible : ignoré aussi.
+        DistancesPied.peuplerCacheTrame(
+            listOf(
+                SegmentTrame(
+                    48.8, 2.3, 48.81, 2.31, marcheM = 1.0, trameJson = "passe pas du json"
+                )
+            )
+        )
+        assertNull(DistancesPied.trameConnue(48.8, 2.3, 48.81, 2.31))
+        assertNull(DistancesPied.kmConnue(48.8, 2.3, 48.81, 2.31))
+        assertEquals(0, appels) // le peuplement n'appelle jamais le réseau
     }
 }

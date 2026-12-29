@@ -2,8 +2,10 @@ package com.aurel.sejours
 
 import com.aurel.sejours.data.Etape
 import com.aurel.sejours.util.distanceMarcheEntre
+import com.aurel.sejours.util.estVolDOiseau
 import com.aurel.sejours.util.libelleDistance
 import com.aurel.sejours.util.libelleDistanceAvant
+import com.aurel.sejours.util.libelleDistanceOiseau
 import com.aurel.sejours.util.marcheImpossible
 import com.aurel.sejours.util.minutesMarche
 import org.junit.Assert.assertEquals
@@ -121,5 +123,27 @@ class EtapesDistTest {
         assertNull(libelleDistance(null))
         assertEquals("🚶 10 m", libelleDistance(0.01))
         assertEquals("🚶 0 m", libelleDistance(0.0))
+    }
+
+    @Test
+    fun `libelleDistanceOiseau oiseau après la distance avant l'alerte`() {
+        // Segment routé réel (trame) : pas d'oiseau, avec ou sans alerte.
+        assertEquals("🚶 1,2 km", libelleDistanceOiseau(1.2, false, false))
+        assertEquals("🚶 1,2 km ⚠️", libelleDistanceOiseau(1.2, true, false))
+        // Segment à vol d'oiseau : oiseau après la distance, avant le ⚠️.
+        assertEquals("🚶 1,2 km 🐦", libelleDistanceOiseau(1.2, false, true))
+        assertEquals("🚶 1,2 km 🐦 ⚠️", libelleDistanceOiseau(1.2, true, true))
+        // 0 m (positions identiques) : jamais d'oiseau.
+        assertEquals("🚶 0 m", libelleDistanceOiseau(0.0, false, false))
+        // Distance non calculée : pas de libellé.
+        assertNull(libelleDistanceOiseau(null, false, true))
+    }
+
+    @Test
+    fun `estVolDOiseau exige une trame absente et une distance non nulle`() {
+        assertTrue(estVolDOiseau(null, 1.2))                        // pas de trame, km > 0
+        assertFalse(estVolDOiseau("[[48.8,2.3],[48.9,2.4]]", 1.2))  // segment routé
+        assertFalse(estVolDOiseau(null, 0.0))                       // positions identiques
+        assertFalse(estVolDOiseau(null, null))                      // distance inconnue
     }
 }

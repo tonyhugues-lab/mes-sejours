@@ -72,5 +72,6 @@ data class Etape(
     val ordre: Double? = null,
     val trajetJson: String? = null,
     val lien: String? = null,
-    val marcheM: Double? = null
+    val marcheM: Double? = null,
+    val trameJson: String? = null
 )

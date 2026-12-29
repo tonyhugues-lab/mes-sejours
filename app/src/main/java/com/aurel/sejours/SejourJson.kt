@@ -95,6 +95,7 @@ object SejourJson {
                 eo.putOpt("trajet_json", e.trajetJson)
                 eo.putOpt("lien", e.lien)
                 eo.putOpt("marche_m", e.marcheM)
+                eo.putOpt("trame_json", e.trameJson)
                 etapes.put(eo)
             }
             o.put("etapes", etapes)
@@ -255,6 +256,7 @@ object SejourJson {
                     eo.str("lien")
                 )
                 eo.dbl("marche_m")?.let { db.setMarche(newId, it) }
+                eo.str("trame_json")?.let { db.setTrame(newId, it) }
             }
         }
         DebugLog.i("APP", "import JSON : séjour id $sid")

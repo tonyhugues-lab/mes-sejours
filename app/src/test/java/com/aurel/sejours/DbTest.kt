@@ -47,7 +47,7 @@ class DbTest {
         // Régression v91 : une colonne oubliée au CREATE TABLE casse les SELECT.
         db.sejours() // force la création du fichier par le helper avant le PRAGMA
         val etapes = colonnes("etapes")
-        for (col in listOf("journee_id", "heure", "lat", "lon", "heure_fin", "rang", "trajet_json", "lien", "marche_m")) {
+        for (col in listOf("journee_id", "heure", "lat", "lon", "heure_fin", "rang", "trajet_json", "lien", "marche_m", "trame_json")) {
             assertTrue("colonne etapes.$col absente : $etapes", col in etapes)
         }
         val journees = colonnes("journees")
@@ -157,5 +157,46 @@ class DbTest {
         assertEquals("12:30", e2.heure)
         assertEquals("Nouveau", e2.lieu)
         assertEquals("https://a", e2.lien)
+    }
+
+    @Test
+    fun trameMemoriseeRelueEtEffaceeQuandSegmentMasque() {
+        val sid = sejourMinimal()
+        val jid = db.insertJournee(sid, "2027-06-01", "J1", null, null, null, null, null, null, null, null)
+        db.insertEtape(jid, "10:00", "A", "d", 45.9, 6.1, null)
+        db.insertEtape(jid, "11:00", "B", "d", 45.93, 6.15, null)
+        db.insertEtape(jid, "12:00", "T", "≈ trajet", null, null, null, trajetJson = "{}")
+        db.insertEtape(jid, "13:00", "C", "d", 46.0, 6.2, null)
+        db.calculerDistancesMarche(jid, sid, "2027-06-01")
+        val lst = db.etapes(jid)
+        // Trame mémorisée sur l'étape arrivée (même convention que marche_m).
+        db.setTrame(lst[1].id, "[[45.9,6.1],[45.93,6.15]]")
+        db.setTrame(lst[3].id, "[[45.93,6.15],[46.0,6.2]]")
+        assertEquals("[[45.9,6.1],[45.93,6.15]]", db.etape(lst[1].id)?.trameJson)
+        // updateEtape ne touche pas la trame (comme marche_m).
+        db.updateEtape(lst[1].id, "11:30", "B2", "d", 45.93, 6.15, null)
+        assertEquals("[[45.9,6.1],[45.93,6.15]]", db.etape(lst[1].id)?.trameJson)
+        // Segment masqué (trajet entre B et C) : recalcul efface la trame.
+        db.calculerDistancesMarche(jid, sid, "2027-06-01")
+        val apres = db.etapes(jid)
+        assertEquals("[[45.9,6.1],[45.93,6.15]]", apres[1].trameJson)
+        assertNull(apres[3].trameJson)
+    }
+
+    @Test
+    fun deleteEtapeEffaceLaTrameDuSegmentSuivant() {
+        val sid = sejourMinimal()
+        val jid = db.insertJournee(sid, "2027-06-01", "J1", null, null, null, null, null, null, null, null)
+        db.insertEtape(jid, "10:00", "A", "d", 45.9, 6.1, null)
+        db.insertEtape(jid, "11:00", "B", "d", 45.93, 6.15, null)
+        db.insertEtape(jid, "12:00", "C", "d", 46.0, 6.2, null)
+        val lst = db.etapes(jid)
+        db.setTrame(lst[1].id, "[[45.9,6.1],[45.93,6.15]]")
+        db.setTrame(lst[2].id, "[[45.93,6.15],[46.0,6.2]]")
+        // B supprimée : le segment A→C part désormais d'un autre point, la
+        // trame mémorisée sur C est périmée.
+        db.deleteEtape(lst[1].id)
+        assertNull(db.etape(lst[1].id))
+        assertNull(db.etape(lst[2].id)?.trameJson)
     }
 }

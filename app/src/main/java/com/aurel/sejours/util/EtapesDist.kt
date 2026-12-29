@@ -122,6 +122,34 @@ fun libelleDistanceAvecAlerte(km: Double?, alerte: Boolean): CharSequence? {
     return if (alerte) "$base ⚠️" else base
 }
 
+/** Vrai si le segment s'affiche à vol d'oiseau : aucune géométrie OSRM
+ *  mémorisée (trame_json null) et distance non nulle. Les 0 m (positions
+ *  identiques) restent sans oiseau. */
+fun estVolDOiseau(trameJson: String?, km: Double?): Boolean =
+    trameJson == null && (km ?: 0.0) > 0.0
+
+/** Libellé de distance avec oiseau 🐦 pour un segment à vol d'oiseau :
+ *  l'oiseau est placé après la distance et avant le ⚠️, ex.
+ *  « 🚶 1,2 km 🐦 ⚠️ ». Un segment routé (trame réelle) passe
+ *  volDOiseau = false et reste inchangé. */
+fun libelleDistanceOiseau(km: Double?, alerte: Boolean, volDOiseau: Boolean): CharSequence? {
+    val base = libelleDistance(km) ?: return null
+    val oiseau = if (volDOiseau) " 🐦" else ""
+    return if (alerte) "$base$oiseau ⚠️" else "$base$oiseau"
+}
+
+/** Segments à pied d'une journée avec leurs données mémorisées (distance +
+ *  géométrie OSRM JSON) : mêmes règles de masquage que [segmentsMarche].
+ *  Sert au pré-remplissage du cache [DistancesPied.peuplerCacheTrame] à
+ *  l'ouverture, pour ne pas re-interroger l'API OSRM d'un segment déjà
+ *  routé. */
+fun segmentsTrameMemorisee(etapes: List<Etape>, hotelId: Long?): List<SegmentTrame> =
+    segmentsMarche(etapes, hotelId).map { (pi, ci) ->
+        val p = etapes[pi]
+        val c = etapes[ci]
+        SegmentTrame(p.lat!!, p.lon!!, c.lat!!, c.lon!!, c.marcheM, c.trameJson)
+    }
+
 /** Couples (indice précédente, indice actuelle) des segments à pied à tracer
  *  sur la carte journée : mêmes règles que la distance affichée sur la card
  *  étape ([idxPrecedentSegment] + position des deux étapes + distance

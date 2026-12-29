@@ -23,11 +23,14 @@ import com.aurel.sejours.databinding.ItemEtapeTrajetBinding
 import com.aurel.sejours.util.Dates
 import com.aurel.sejours.util.DistancesPied
 import com.aurel.sejours.util.decoderEchantillonne
+import com.aurel.sejours.util.encodeTrame
+import com.aurel.sejours.util.estVolDOiseau
 import com.aurel.sejours.util.idxPrecedentSegment
-import com.aurel.sejours.util.libelleDistanceAvecAlerte
+import com.aurel.sejours.util.libelleDistanceOiseau
 import com.aurel.sejours.util.libelleDistanceBrute
 import com.aurel.sejours.util.haversineKm
 import com.aurel.sejours.util.marcheImpossible
+import com.aurel.sejours.util.segmentsTrameMemorisee
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -244,6 +247,9 @@ class JourneeActivity : AppCompatActivity() {
             etapes.clear()
             etapes.addAll(db.etapes(journeeId))
         }
+        // Caches km/trame pré-remplis depuis la base : un segment déjà routé
+        // ne re-sollicite jamais l'API OSRM à l'ouverture.
+        DistancesPied.peuplerCacheTrame(segmentsTrameMemorisee(etapes, hotelIdJournee))
         carte.purgerTracesOrphelines(journeeId, etapes)
         adapter.notifyDataSetChanged()
         binding.emptyEtapes.visibility = if (etapes.isEmpty()) View.VISIBLE else View.GONE
@@ -453,8 +459,11 @@ class JourneeActivity : AppCompatActivity() {
                 idxPrev == null -> ""
                 km != null -> {
                     val ph = etapes[idxPrev].heureFin ?: etapes[idxPrev].heure
-                    libelleDistanceAvecAlerte(
-                        km, marcheImpossible(km, ph, e.heure)
+                    // Oiseau 🐦 : segment à vol d'oiseau (pas de trame OSRM
+                    // mémorisée), après la distance et avant le ⚠️.
+                    libelleDistanceOiseau(
+                        km, marcheImpossible(km, ph, e.heure),
+                        estVolDOiseau(e.trameJson, km)
                     ) ?: ""
                 }
                 else -> "…"
@@ -463,12 +472,27 @@ class JourneeActivity : AppCompatActivity() {
             if (idxPrev != null && km == null &&
                 pLat != null && pLon != null && e.lat != null && e.lon != null
             ) {
-                DistancesPied.demande(pLat, pLon, e.lat, e.lon) { reel ->
+                val al = pLat
+                val alo = pLon
+                val cl = e.lat
+                val co = e.lon
+                DistancesPied.demande(al, alo, cl, co) { reel ->
                     // 0 m est une valeur valide (positions identiques).
                     if (reel >= 0) {
                         val actuelle = e.marcheM
                         if (actuelle == null || Math.abs(reel - actuelle) > 0.001) {
                             db.setMarche(e.id, reel)
+                        }
+                        // Géométrie OSRM du segment (si le routage a réussi) :
+                        // persistée sur l'étape arrivée (même convention que
+                        // marche_m) et reflétée dans la liste pour que le
+                        // libellé perde l'oiseau 🐦 dès ce rebind.
+                        DistancesPied.trameConnue(al, alo, cl, co)?.let { trame ->
+                            val json = encodeTrame(trame)
+                            db.setTrame(e.id, json)
+                            if (position < etapes.size && etapes[position].id == e.id) {
+                                etapes[position] = e.copy(trameJson = json)
+                            }
                         }
                         // Différé : un notifyItemChanged pendant le layout
                         // (callback synchrone au bind) fait planter RecyclerView.

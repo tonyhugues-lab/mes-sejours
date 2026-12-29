@@ -119,6 +119,26 @@ class SejourJsonTest {
     }
 
     @Test
+    fun exportImportConserveTrame() {
+        val sid = db.insertSejour("Trame", "2027-06-01", "2027-06-02", null, null, null, null)
+        val jid = db.insertJournee(sid, "2027-06-01", "J1", null, null, null, null, null, null, null, null)
+        db.insertEtape(jid, "10:00", "A", "d", 45.9, 6.1, null)
+        db.insertEtape(jid, "11:00", "B", "d", 45.93, 6.15, null)
+        assertEquals(1, db.calculerDistancesMarche(jid, sid, "2027-06-01"))
+        val e2 = db.etapes(jid)[1]
+        val trame = "[[45.9,6.1],[45.915,6.125],[45.93,6.15]]"
+        db.setTrame(e2.id, trame)
+        val json = SejourJson.exportJson(db, sid, filesDir)
+        assertTrue(json.contains("\"trame_json\""))
+        db.deleteSejour(sid)
+        SejourJson.importJson(db, json, filesDir)
+        val sid2 = db.sejours().first { it.nom == "Trame" }.id
+        val lst = db.etapes(db.journees(sid2).first().id)
+        assertNull(lst[0].trameJson)
+        assertEquals(trame, lst[1].trameJson)
+    }
+
+    @Test
     fun exportInclutCouverturesTracesEtFichiers() {
         val (sid, _, _) = creerSejourComplet()
         val sj = JSONObject(SejourJson.exportJson(db, sid, filesDir))

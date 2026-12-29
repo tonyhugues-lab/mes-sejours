@@ -49,6 +49,10 @@ class EtapeEditActivity : AppCompatActivity() {
     private var ordre: Double? = null
     private var lat: Double? = null
     private var lon: Double? = null
+    // Position d'origine de l'étape (mode modification) : détecte un
+    // déplacement pour effacer la trame OSRM mémorisée (paire périmée).
+    private var latOriginale: Double? = null
+    private var lonOriginale: Double? = null
     private var documentId: Long? = null
     private var marqueurPos: Marker? = null
     private var poiLat: Double? = null
@@ -102,6 +106,8 @@ class EtapeEditActivity : AppCompatActivity() {
                 binding.etLien.setText(e.lien ?: "")
                 lat = e.lat
                 lon = e.lon
+                latOriginale = e.lat
+                lonOriginale = e.lon
                 documentId = e.documentId
             }
         } else {
@@ -416,7 +422,19 @@ class EtapeEditActivity : AppCompatActivity() {
                 etapeId, heure, lieu.ifEmpty { null }, description, lat, lon, documentId,
                 heureFin, rang, ordre, lien
             )
-            db.setMarche(etapeId, kmPreview())
+            val km = kmPreview()
+            db.setMarche(etapeId, km)
+            // Segment masqué (km null) : la trame est effacée avec la distance
+            // (même règle que Db.calculerDistancesMarche).
+            if (km == null) db.setTrame(etapeId, null)
+            // Position modifiée : la géométrie OSRM mémorisée du segment
+            // arrivant (cette étape) et de celui partant (la réelle étape
+            // suivante) ne correspond plus à la paire de points ; effacées,
+            // le routage sera refait à l'ouverture.
+            if (lat != latOriginale || lon != lonOriginale) {
+                db.setTrame(etapeId, null)
+                db.effacerTrameEtapeSuivante(journeeId, etapeId)
+            }
         } else {
             val id = db.insertEtape(
                 journeeId, heure, lieu.ifEmpty { null }, description, lat, lon, documentId,

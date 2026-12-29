@@ -5,12 +5,28 @@ import android.os.Looper
 import com.aurel.sejours.Trajets
 import java.util.Locale
 
+/** Données mémorisées d'un segment à pied entre deux étapes consécutives :
+ *  extrémités (lat/lon), distance (marche_m) et géométrie OSRM (trame_json,
+ *  null si le segment n'a jamais été routé). Sert au pré-remplissage du
+ *  cache [DistancesPied.peuplerCacheTrame] à l'ouverture d'une journée. */
+data class SegmentTrame(
+    val al: Double,
+    val alo: Double,
+    val cl: Double,
+    val co: Double,
+    val marcheM: Double? = null,
+    val trameJson: String? = null
+)
+
 /** Distance à pied entre deux étapes consécutives : vrai tracé OSRM quand la
  *  droite est sous [SEUIL_KM], sinon la droite elle-même (router plus de
  *  2 km à pied n'a pas de sens). Cache mémoire + callback thread principal ;
  *  la distance réelle est ensuite persistée dans marche_m. La géométrie du
  *  chemin piéton ([trameSync] : couples [lat, lon] prêts pour GeoPoint) est
- *  mise en cache AVEC les km : un seul appel OSRM par paire de points. */
+ *  mise en cache AVEC les km : un seul appel OSRM par paire de points. À
+ *  l'ouverture d'une journée, [peuplerCacheTrame] recharge les caches depuis
+ *  la persistance (marche_m / trame_json) : un segment déjà routé n'est
+ *  jamais re-routé. */
 object DistancesPied {
 
     /** Au-delà de cette distance à vol d'oiseau, aucun routage OSRM. */
@@ -148,6 +164,25 @@ object DistancesPied {
                 attentesTrame.remove(k)?.forEach { it(trame) }
             }
         }.start()
+    }
+
+    /** Pré-remplit les caches depuis la persistance d'une journée (étapes
+     *  chargées) : pour chaque segment déjà routé (trame_json décodable,
+     *  segment ≤ [SEUIL_KM]), dépose la géométrie dans le cache trame et la
+     *  distance mémorisée (marche_m, km réels OSRM) dans le cache km —
+     *  [kmConnue], [trameConnue] et [trameSync] répondent alors sans aucun
+     *  appel réseau. Les segments non routés ne sont pas touchés : leur
+     *  routage OSRM reste possible à la demande. */
+    fun peuplerCacheTrame(segments: List<SegmentTrame>) {
+        for (s in segments) {
+            val json = s.trameJson ?: continue // non routé : on ne touche à rien
+            if (haversineKm(s.al, s.alo, s.cl, s.co) > SEUIL_KM) continue
+            val trame = decodeTrame(json) ?: continue
+            if (trame.size < 2) continue
+            val k = cle(s.al, s.alo, s.cl, s.co)
+            cacheTrame[k] = trame
+            s.marcheM?.let { cache[k] = it }
+        }
     }
 
     /** Récupération unique km + géométrie : hooks de test s'ils sont posés
