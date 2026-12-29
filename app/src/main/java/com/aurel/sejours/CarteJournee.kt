@@ -3,6 +3,7 @@ package com.aurel.sejours
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
@@ -14,6 +15,7 @@ import com.aurel.sejours.data.Journee
 import com.aurel.sejours.data.Sejour
 import com.aurel.sejours.util.Dates
 import com.aurel.sejours.util.Icons
+import com.aurel.sejours.util.segmentsMarche
 import org.json.JSONArray
 import org.json.JSONObject
 import org.osmdroid.util.BoundingBox
@@ -46,6 +48,7 @@ class CarteJournee(
     private var marqueurMisEnAvant: Marker? = null
     private var cadreFait = false // cadrage auto effectué sur cet écran
     private val traces = ArrayList<Polyline>()
+    private val marches = ArrayList<Polyline>()
     private val tracesSauv = ArrayList<TraceSauve>()
 
     private val resources get() = map.context.resources
@@ -74,6 +77,8 @@ class CarteJournee(
     fun majMarqueurs(journee: Journee, etapes: List<Etape>) {
         markers.forEach { map.overlays.remove(it) }
         markers.clear()
+        marches.forEach { map.overlays.remove(it) }
+        marches.clear()
         markerParEtapeId.clear()
         numeroParMarker.clear()
         marqueurMisEnAvant = null
@@ -157,6 +162,27 @@ class CarteJournee(
             pl.width = 8f
             map.overlays.add(pl)
             traces.add(pl)
+        }
+        // Segments à pied estimés entre étapes consécutives (mêmes règles que la
+        // card étape) : traits pointillés teal, ajoutés avant les marqueurs pour
+        // qu'ils restent au-dessus.
+        val hotelId = db.hotelAssocie(sejourId, journee.date)?.id
+        val d = resources.displayMetrics.density
+        for ((pi, ci) in segmentsMarche(etapes, hotelId)) {
+            val a = etapes[pi]
+            val c = etapes[ci]
+            val pl = Polyline(map)
+            pl.setPoints(
+                listOf(
+                    GeoPoint(a.lat!!, a.lon!!),
+                    GeoPoint(c.lat!!, c.lon!!)
+                )
+            )
+            pl.color = Color.parseColor("#00897B")
+            pl.width = 5f
+            pl.paint.pathEffect = DashPathEffect(floatArrayOf(10f * d, 6f * d), 0f)
+            map.overlays.add(pl)
+            marches.add(pl)
         }
         // Les marqueurs sont ajoutés après la ligne : ils restent au-dessus.
         // Le clic ouvre la bulle « étiquette » ; le masquage au clic carte

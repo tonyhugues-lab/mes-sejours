@@ -140,3 +140,33 @@ fun distanceMarcheEntre(
 }
 
 private fun estTrajet(e: Etape) = e.trajetJson != null || e.description.startsWith("≈")
+
+/** Couples (précédente, actuelle) des segments pour lesquels la card affiche une
+ *  distance à pied — mêmes règles que [libelleDistanceAvant] : la précédente est
+ *  la dernière étape non-trajet, n'est pas l'hôtel du séjour, aucun trajet ne
+ *  sépare les deux points et les deux étapes ont une position. Sert à tracer les
+ *  segments estimés sur la carte journée. */
+fun segmentsMarche(etapes: List<Etape>, hotelId: Long?): List<Pair<Int, Int>> {
+    val out = ArrayList<Pair<Int, Int>>()
+    for (position in etapes.indices) {
+        if (position <= 0 || estTrajet(etapes[position])) continue
+        var prevIdx = -1
+        for (j in position - 1 downTo 0) {
+            if (!estTrajet(etapes[j])) {
+                prevIdx = j
+                break
+            }
+        }
+        if (prevIdx < 0) continue
+        val p = etapes[prevIdx]
+        if (hotelId != null && p.documentId == hotelId) continue
+        var trajetEntre = false
+        for (j in prevIdx + 1 until position) if (estTrajet(etapes[j])) trajetEntre = true
+        if (trajetEntre) continue
+        if (p.lat == null || p.lon == null) continue
+        val c = etapes[position]
+        if (c.lat == null || c.lon == null) continue
+        out.add(prevIdx to position)
+    }
+    return out
+}
