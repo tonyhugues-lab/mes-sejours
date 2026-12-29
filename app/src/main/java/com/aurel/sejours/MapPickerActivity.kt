@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.aurel.sejours.databinding.ActivityMapPickerBinding
 import com.aurel.sejours.util.Icons
+import com.aurel.sejours.util.PoiInfos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -18,20 +19,10 @@ import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import java.util.Locale
 import org.json.JSONArray
 
 class MapPickerActivity : AppCompatActivity() {
-
-    private data class ResultatPOI(
-        val lat: Double,
-        val lon: Double,
-        val label: String,
-        val sous: String
-    )
 
     private lateinit var binding: ActivityMapPickerBinding
     private var marqueur: Marker? = null
@@ -175,85 +166,12 @@ class MapPickerActivity : AppCompatActivity() {
             if (res.isEmpty()) {
                 binding.resultsBox.addView(ligneResultat("Aucun résultat", null))
             } else {
-                for (r in res) binding.resultsBox.addView(ligneResultat(r.label, r.sous) { choisirPOI(r) })
+                for (r in res) binding.resultsBox.addView(ligneResultat(r.nom, r.sous) { choisirPOI(r) })
             }
         }
     }
 
-    private fun rechercherNominatim(q: String): List<ResultatPOI> {
-        val url = URL(
-            "https://nominatim.openstreetmap.org/search?format=json&limit=6" +
-                "&accept-language=" + SourcesCartes.tagLangue() +
-                "&addressdetails=1&namedetails=1" +
-                "&q=" + URLEncoder.encode(q, "UTF-8")
-        )
-        val conn = url.openConnection() as HttpURLConnection
-        conn.requestMethod = "GET"
-        conn.setRequestProperty("User-Agent", "MesSejoursApp/1.0 (application personnelle)")
-        conn.connectTimeout = 10000
-        conn.readTimeout = 10000
-        val texte = conn.inputStream.bufferedReader().use { it.readText() }
-        val arr = JSONArray(texte)
-        val out = ArrayList<ResultatPOI>()
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            // Nom le plus lisible d'abord : français, anglais, romaji, puis local.
-            val nd = o.optJSONObject("namedetails")
-            val label = sequenceOf(
-                nd?.optString("name:fr"),
-                nd?.optString("name:en"),
-                nd?.optString("name:ja-Latn"),
-                o.optString("name"),
-                o.optString("display_name")
-            ).firstOrNull { !it.isNullOrEmpty() } ?: ""
-            // Sous-ligne : type en français + adresse lisible (ville, pays…).
-            val ad = o.optJSONObject("address")
-            val ville = ad?.optString("city").orEmpty().ifEmpty { ad?.optString("suburb").orEmpty() }
-            val pays = ad?.optString("country").orEmpty()
-            val lieu = listOf(ville, pays).filter { it.isNotEmpty() }.distinct().joinToString(", ")
-            val sous = listOf(typeEnFrancais(o.optString("class"), o.optString("type")), lieu)
-                .filter { it.isNotEmpty() }.joinToString(" · ")
-            out.add(ResultatPOI(o.getDouble("lat"), o.getDouble("lon"), label, sous))
-        }
-        return out
-    }
-
-    /** Type OSM traduit en français pour la sous-ligne des résultats. */
-    private fun typeEnFrancais(cls: String, type: String): String = when (type) {
-        "restaurant" -> "Restaurant"
-        "cafe" -> "Café"
-        "bar" -> "Bar"
-        "fast_food" -> "Restauration rapide"
-        "hotel" -> "Hôtel"
-        "museum" -> "Musée"
-        "attraction" -> "Attraction touristique"
-        "viewpoint" -> "Point de vue"
-        "artwork" -> "Œuvre d'art"
-        "gallery" -> "Galerie"
-        "theatre" -> "Théâtre"
-        "cinema" -> "Cinéma"
-        "park" -> "Parc"
-        "garden" -> "Jardin"
-        "zoo" -> "Zoo"
-        "aquarium" -> "Aquarium"
-        "archaeological_site" -> "Site archéologique"
-        "board" -> "Panneau d'information"
-        "information" -> "Panneau d'information"
-        "place_of_worship" -> "Lieu de culte"
-        "shinto_shrine" -> "Sanctuaire shinto"
-        "temple" -> "Temple"
-        "station" -> "Gare"
-        "bus_station" -> "Gare routière"
-        "ferry_terminal" -> "Terminal ferry"
-        "airport" -> "Aéroport"
-        "shop" -> "Boutique"
-        "marketplace" -> "Marché"
-        "city" -> "Ville"
-        "suburb" -> "Quartier"
-        "neighbourhood" -> "Quartier"
-        "house" -> "Maison"
-        else -> type.ifEmpty { cls }
-    }
+    private fun rechercherNominatim(q: String): List<PoiInfos.Resume> = PoiInfos.rechercher(q)
 
     /** Ligne de résultat : nom en tête, sous-ligne grise (type · lieu). */
     private fun ligneResultat(texte: String, sous: String? = null, onClick: (() -> Unit)? = null): View {
@@ -276,9 +194,9 @@ class MapPickerActivity : AppCompatActivity() {
         return box
     }
 
-    private fun choisirPOI(r: ResultatPOI) {
+    private fun choisirPOI(r: PoiInfos.Resume) {
         val p = GeoPoint(r.lat, r.lon)
-        poser(p, r.label)
+        poser(p, r.nom)
         binding.map.controller.animateTo(p)
         binding.map.controller.setZoom(15.0)
         binding.resultsBox.visibility = View.GONE

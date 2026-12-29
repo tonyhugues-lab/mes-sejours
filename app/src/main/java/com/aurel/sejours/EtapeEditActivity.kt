@@ -10,12 +10,17 @@ import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.aurel.sejours.data.Db
 import com.aurel.sejours.data.DocumentItem
 import com.aurel.sejours.data.Etape
 import com.aurel.sejours.databinding.ActivityEtapeEditBinding
+import com.aurel.sejours.util.PoiInfos
 import com.aurel.sejours.util.distanceMarcheEntre
 import com.aurel.sejours.util.libelleDistance
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.overlay.Marker
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -45,6 +50,8 @@ class EtapeEditActivity : AppCompatActivity() {
     private var lon: Double? = null
     private var documentId: Long? = null
     private var marqueurPos: Marker? = null
+    private var poiLat: Double? = null
+    private var poiLon: Double? = null
     private val docs = ArrayList<DocumentItem>()
     private val libellesDoc = ArrayList<String>()
 
@@ -215,7 +222,44 @@ class EtapeEditActivity : AppCompatActivity() {
         val lab = libelleDistance(kmPreview())
         binding.tvDistance.text = lab ?: ""
         binding.tvDistance.visibility = if (lab == null) View.GONE else View.VISIBLE
+        majPoiInfo()
         majCarte()
+    }
+
+    /** Infos complémentaires du point (géocodage inversé Nominatim), affichées
+     *  sous la position GPS ; mises en cache par coordonnées. */
+    private fun majPoiInfo() {
+        val la = lat
+        val lo = lon
+        if (la == null || lo == null) {
+            poiLat = null
+            poiLon = null
+            binding.tvPoiInfo.visibility = View.GONE
+            return
+        }
+        if (poiLat == la && poiLon == lo) return
+        poiLat = la
+        poiLon = lo
+        binding.tvPoiInfo.visibility = View.VISIBLE
+        binding.tvPoiInfo.text = "…"
+        lifecycleScope.launch {
+            val r = withContext(Dispatchers.IO) {
+                try {
+                    PoiInfos.reverse(la, lo)
+                } catch (e: Exception) {
+                    DebugLog.e("NOMINATIM", "reverse échoué ($la,$lo)", e)
+                    null
+                }
+            }
+            if (poiLat == la && poiLon == lo) {
+                if (r == null) {
+                    binding.tvPoiInfo.visibility = View.GONE
+                } else {
+                    binding.tvPoiInfo.text =
+                        listOf(r.nom, r.sous).filter { it.isNotEmpty() }.joinToString(" · ")
+                }
+            }
+        }
     }
 
     /** Carte de prévisualisation : hauteur nulle sans position (le MapView
