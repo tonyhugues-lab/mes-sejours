@@ -235,7 +235,8 @@ class EtapeEditActivity : AppCompatActivity() {
         }
         val g = GeoPoint(lat!!, lon!!)
         val m = marqueurPos ?: Marker(binding.map).also {
-            it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            it.setIcon(com.aurel.sejours.util.Icons.goutte(this))
+            it.setAnchor(0.5f, com.aurel.sejours.util.Icons.GOUTTE_ANCHOR_Y)
             marqueurPos = it
             binding.map.overlays.add(it)
         }

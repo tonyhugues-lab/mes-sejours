@@ -41,4 +41,34 @@ object Icons {
         c.drawText(n.toString(), size / 2f, ty, p)
         return BitmapDrawable(context.resources, bmp)
     }
+
+    /** Ancre relative de la pointe de la goutte (espace 64, pointe en y=44). */
+    const val GOUTTE_ANCHOR_Y = 44f / 64f
+
+    /** Icône marqueur « Goutte teal » (maquette 1) : goutte teal pleine, anneau
+     *  blanc et point teal au centre. Remplace l'icône par défaut d'osmdroid
+     *  (épinglene « pouce » jugée laide) sur tous les marqueurs sans numéro. */
+    fun goutte(context: Context): Drawable {
+        val d = context.resources.displayMetrics.density
+        val size = (40 * d).toInt()
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val k = size / 64f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = TEAL
+        val path = android.graphics.Path().apply {
+            moveTo(32f * k, 4f * k)
+            cubicTo(23f * k, 4f * k, 16f * k, 11f * k, 16f * k, 20f * k)
+            cubicTo(16f * k, 30f * k, 32f * k, 44f * k, 32f * k, 44f * k)
+            cubicTo(32f * k, 44f * k, 48f * k, 30f * k, 48f * k, 20f * k)
+            cubicTo(48f * k, 11f * k, 41f * k, 4f * k, 32f * k, 4f * k)
+            close()
+        }
+        c.drawPath(path, p)
+        p.color = Color.WHITE
+        c.drawCircle(32f * k, 21f * k, 7f * k, p)
+        p.color = TEAL
+        c.drawCircle(32f * k, 21f * k, 3.4f * k, p)
+        return BitmapDrawable(context.resources, bmp)
+    }
 }

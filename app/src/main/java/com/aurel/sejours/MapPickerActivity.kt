@@ -78,7 +78,11 @@ class MapPickerActivity : AppCompatActivity() {
             m.position = GeoPoint(p.first, p.second)
             val num = p.third?.toIntOrNull()
             if (num != null) m.setIcon(iconeNumero(num))
-            m.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            else m.setIcon(Icons.goutte(this))
+            m.setAnchor(
+                0.5f,
+                if (num != null) Marker.ANCHOR_CENTER else Icons.GOUTTE_ANCHOR_Y
+            )
             m.title = p.third
             binding.map.overlays.add(m)
         }
@@ -271,7 +275,8 @@ class MapPickerActivity : AppCompatActivity() {
         marqueur?.let { binding.map.overlays.remove(it) }
         val m = Marker(binding.map)
         m.position = point
-        m.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+        m.setIcon(Icons.goutte(this))
+        m.setAnchor(0.5f, Icons.GOUTTE_ANCHOR_Y)
         binding.map.overlays.add(m)
         marqueur = m
         lat = point.latitude

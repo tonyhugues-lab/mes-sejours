@@ -125,7 +125,8 @@ class CarteJournee(
             val dp = GeoPoint(depLat, depLon)
             val m = Marker(map)
             m.position = dp
-            m.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            m.setIcon(Icons.goutte(map.context))
+            m.setAnchor(0.5f, Icons.GOUTTE_ANCHOR_Y)
             m.title = "Départ : ${journee.departNom ?: ""}"
             m.snippet = "Point de départ"
             markers.add(m)
@@ -137,7 +138,8 @@ class CarteJournee(
             val ap = GeoPoint(arrLat, arrLon)
             val m = Marker(map)
             m.position = ap
-            m.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            m.setIcon(Icons.goutte(map.context))
+            m.setAnchor(0.5f, Icons.GOUTTE_ANCHOR_Y)
             m.title = "Arrivée : ${journee.arriveeNom ?: ""}"
             m.snippet = "Point d'arrivée"
             markers.add(m)
