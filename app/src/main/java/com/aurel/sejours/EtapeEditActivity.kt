@@ -326,6 +326,10 @@ class EtapeEditActivity : AppCompatActivity() {
             }
         }
         i.putExtra("pts", ja.toString())
+        // Nom de l'étape en cours : préremplit la recherche du picker.
+        binding.etLieu.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            i.putExtra("nom", it)
+        }
         pickMap.launch(i)
     }
 

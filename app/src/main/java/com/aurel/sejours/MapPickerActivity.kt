@@ -144,6 +144,11 @@ class MapPickerActivity : AppCompatActivity() {
                 false
             }
         }
+        // Nom de l'étape passé par l'écran d'édition : préremplit la recherche.
+        intent.getStringExtra("nom")?.takeIf { it.isNotBlank() }?.let { nom ->
+            binding.etSearch.setText(nom)
+            binding.etSearch.setSelection(nom.length)
+        }
     }
 
     private fun lancerRecherche() {
