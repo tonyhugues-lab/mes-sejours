@@ -211,6 +211,47 @@ class DbTest {
     }
 
     @Test
+    fun insertSejourDeriveCoordsDuPaysConnu() {
+        // Demande utilisateur : un pays choisi positionne les cartes par défaut.
+        // Insertion sans coordonnées (cas de l'import JSON) : lat/lon/zoom
+        // doivent être dérivés du pays via ListePays.
+        val sid = db.insertSejour("Séjour Japon", "2027-06-01", "2027-06-02", "Japon", null, null, null)
+        val s = db.sejour(sid)
+        assertNotNull(s)
+        assertEquals(36.6, s!!.lat!!, 0.001)
+        assertEquals(138.2, s.lon!!, 0.001)
+        assertEquals(5.0, s.zoom!!, 0.001)
+    }
+
+    @Test
+    fun updateSejourDeriveCoordsDuPaysConnu() {
+        // Pays connu « France » avec coordonnées null : les coords France
+        // sont écrites (et non des null).
+        val sid = db.insertSejour("S", "2027-06-01", "2027-06-02", null, null, null, null)
+        db.updateSejour(sid, "S", "2027-06-01", "2027-06-02", "France", null, null, null)
+        val s = db.sejour(sid)
+        assertNotNull(s)
+        assertEquals(46.6, s!!.lat!!, 0.001)
+        assertEquals(2.4, s.lon!!, 0.001)
+        assertEquals(6.0, s.zoom!!, 0.001)
+    }
+
+    @Test
+    fun updateSejourPaysLibreInconnuEffaceLesCoords() {
+        // Pays texte libre inconnu (« Eldorado ») : on ne dérive rien,
+        // updateSejour doit bien ÉCRIRE null pour effacer d'anciennes
+        // coordonnées qui ne correspondent plus au pays.
+        val sid = db.insertSejour("S", "2027-06-01", "2027-06-02", "Japon", null, null, null)
+        db.updateSejour(sid, "S", "2027-06-01", "2027-06-02", "Eldorado", null, null, null)
+        val s = db.sejour(sid)
+        assertNotNull(s)
+        assertEquals("Eldorado", s!!.pays)
+        assertNull(s.lat)
+        assertNull(s.lon)
+        assertNull(s.zoom)
+    }
+
+    @Test
     fun deleteEtapeEffaceLaTrameDuSegmentSuivant() {
         val sid = sejourMinimal()
         val jid = db.insertJournee(sid, "2027-06-01", "J1", null, null, null, null, null, null, null, null)

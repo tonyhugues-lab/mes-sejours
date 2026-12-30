@@ -12,7 +12,7 @@ private const val ETAPE_SELECT =
         "e.heure_fin, e.rang, e.ordre, e.trajet_json, e.lien, e.marche_m, e.trame_json " +
         "FROM etapes e LEFT JOIN documents d ON e.document_id = d.id "
 
-class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejours.db", null, 14) {
+class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejours.db", null, 15) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -153,6 +153,30 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
             } catch (e: Exception) {
             }
         }
+        if (oldVersion < 15) {
+            // v15 : « Si un pays est choisi dans la définition du séjour, alors
+            // les cartes doivent être positionnées sur ce pays par défaut » :
+            // les séjours importés (JSON) ou enregistrés avant la v2 peuvent
+            // avoir un pays connu mais lat/lon/zoom absents. Backfill : pour
+            // chaque séjour sans coordonnées, on dérive lat/lon/zoom du pays
+            // via ListePays afin que CarteJournee et MapPicker se centrent
+            // d'eux-mêmes sur ce pays au lieu du défaut France.
+            db.rawQuery(
+                "SELECT id, pays FROM sejours WHERE pays IS NOT NULL AND lat IS NULL", null
+            ).use { c ->
+                val aMettre = ArrayList<Pair<Long, Pays>>()
+                while (c.moveToNext()) {
+                    val p = ListePays.parNom(c.getString(1)) ?: continue
+                    aMettre.add(c.getLong(0) to p)
+                }
+                for ((id, p) in aMettre) {
+                    db.execSQL(
+                        "UPDATE sejours SET lat = ?, lon = ?, zoom = ? WHERE id = ?",
+                        arrayOf(p.lat, p.lon, p.zoom, id)
+                    )
+                }
+            }
+        }
     }
 
     private inline fun <T> Cursor.useCursor(block: (Cursor) -> T): T {
@@ -165,34 +189,55 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
 
     // ---------- Séjours ----------
 
+    /**
+     * Dérive les coordonnées du centre de la carte depuis le pays du séjour
+     * ([ListePays]) : si le pays est connu, chaque coordonnée absente
+     * (lat, lon, zoom) est remplacée par celle du pays — ainsi les cartes du
+     * séjour se positionnent par défaut sur ce pays (demande utilisateur),
+     * y compris pour les séjours importés depuis un JSON sans coordonnées.
+     * Si le pays est un texte libre inconnu, les valeurs passées sont
+     * conservées telles quelles (null compris : updateSejour efface alors
+     * d'anciennes coordonnées qui ne correspondent plus au pays).
+     */
+    private fun coordsSejour(
+        pays: String?, lat: Double?, lon: Double?, zoom: Double?
+    ): Triple<Double?, Double?, Double?> {
+        val p = ListePays.parNom(pays) ?: return Triple(lat, lon, zoom)
+        return Triple(lat ?: p.lat, lon ?: p.lon, zoom ?: p.zoom)
+    }
+
     fun insertSejour(
         nom: String, dateDebut: String, dateFin: String,
         pays: String?, lat: Double?, lon: Double?, zoom: Double?,
         couverture: String? = null
-    ): Long = writableDatabase.insert("sejours", null, ContentValues().apply {
-        put("nom", nom)
-        put("date_debut", dateDebut)
-        put("date_fin", dateFin)
-        put("pays", pays)
-        if (lat != null) put("lat", lat) else putNull("lat")
-        if (lon != null) put("lon", lon) else putNull("lon")
-        if (zoom != null) put("zoom", zoom) else putNull("zoom")
-        put("couverture", couverture)
-    })
+    ): Long {
+        val (latF, lonF, zoomF) = coordsSejour(pays, lat, lon, zoom)
+        return writableDatabase.insert("sejours", null, ContentValues().apply {
+            put("nom", nom)
+            put("date_debut", dateDebut)
+            put("date_fin", dateFin)
+            put("pays", pays)
+            if (latF != null) put("lat", latF) else putNull("lat")
+            if (lonF != null) put("lon", lonF) else putNull("lon")
+            if (zoomF != null) put("zoom", zoomF) else putNull("zoom")
+            put("couverture", couverture)
+        })
+    }
 
     fun updateSejour(
         id: Long, nom: String, dateDebut: String, dateFin: String,
         pays: String?, lat: Double?, lon: Double?, zoom: Double?,
         couverture: String? = null
     ) {
+        val (latF, lonF, zoomF) = coordsSejour(pays, lat, lon, zoom)
         writableDatabase.update("sejours", ContentValues().apply {
             put("nom", nom)
             put("date_debut", dateDebut)
             put("date_fin", dateFin)
             put("pays", pays)
-            if (lat != null) put("lat", lat) else putNull("lat")
-            if (lon != null) put("lon", lon) else putNull("lon")
-            if (zoom != null) put("zoom", zoom) else putNull("zoom")
+            if (latF != null) put("lat", latF) else putNull("lat")
+            if (lonF != null) put("lon", lonF) else putNull("lon")
+            if (zoomF != null) put("zoom", zoomF) else putNull("zoom")
             put("couverture", couverture)
         }, "id = ?", arrayOf(id.toString()))
     }
