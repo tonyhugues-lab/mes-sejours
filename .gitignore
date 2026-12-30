@@ -21,3 +21,5 @@ maquettes-icons-2.png
 
 # Cache de la régénération mono-passe (hash documents + table géo) — personnel
 .import-cache/
+kyoto-journees-2027.json
+jour-yanaka.json

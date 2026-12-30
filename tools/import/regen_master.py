@@ -18,15 +18,28 @@ Caches durables dans <dossier-master>/.import-cache/ (gitignoré) :
                  inchangé et que le document apparie existe en master, on réutilise le
                  fichier_b64 déjà présent sans relire le PDF ni relancer pdftotext.
 
+--ajouter-jours : journées ODT ancrées sur une date absente du master → CRÉÉES.
+  Un sidecar validé du dossier master (jour-*.json ou *-journees-*.json, hors master
+  lui-même) couvrant la date prime : les journées sont COPIÉES telles quelles (pas de
+  re-géocodage) — ex. Kyoto 17→21/05 et voyage 06/07/30/31/05. Sinon parse de l'ODT
+  (sections par lignes-date) ; GPS cache geo → Nominatim (1 req/s, User-Agent ASCII
+  strict) → omis ; un ODT portant la contrainte « ne pas calculer les positions GPS »
+  voit toutes ses clés lat/lon omises (aucun appel Nominatim, aucune entrée cache geo).
+  Réécriture : quand un ODT plus récent gagne une collision de date (l'ancien est
+  signalé « remplacée »), la journée master prend SES ÉTAPES du sidecar jour-*.json de
+  même date (ex. Yanaka.odt → jour-yanaka.json, 12/05) ; nom/couverture conservés.
+  Les autres journées gardent le comportement §8. Le master est trié par date.
+
 Usage :
   python regen_master.py --odt-dir <dossier ODT> --master <json> [--documents <dossier>]
                          [--cache <dossier>] [--report <json>] [--dry-run] [--sync-etapes]
+                         [--ajouter-jours]
 
 Format de sortie : DEUX listes identiques (journees racine + sejour.journees),
 indent=2, UTF-8 non échappé, CRLF. Backup horodaté dans le scratch avant écriture (sauf
 --dry-run). Aucun commit, aucune release : cet script ne fait que produire le master.
 """
-import argparse, base64, datetime, glob, hashlib, html, json, os, re, shutil, subprocess, sys, zipfile
+import argparse, base64, copy, datetime, glob, hashlib, html, json, os, re, shutil, subprocess, sys, time, zipfile
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -87,6 +100,76 @@ def etapes_odt(paras: list) -> list:
     return out
 
 
+LIEU_MOUVEMENT_RE = re.compile(r'^\s*(?:≈|→|marche|trajet|train|métro|metro|bus)\b', re.IGNORECASE)
+GPS_INTERDIT_RE = re.compile(r'(?i)ne pas calculer les positions gps')
+
+
+def ligne_heure_simple(p: str):
+    """Ligne d'horaire tolérante : « 10h45 — TITRE », « 12:45 – TITRE »,
+    « 09h30 - 10h15 — TITRE » (heure de fin facultative). (heure, heure_fin, titre)
+    ou None."""
+    m = re.match(r'^\s*(\d{1,2})[h:]\s*(\d{2})\s*(?:[-–—]\s*(\d{1,2})[h:]\s*(\d{2}))?\s*[-–—]?\s*(.*)$', p)
+    if not m:
+        return None
+    h1, m1, h2, m2, titre = m.groups()
+    return ('%02d:%s' % (int(h1), m1),
+            ('%02d:%s' % (int(h2), m2)) if h2 else '',
+            norm(titre))
+
+
+def decouper_jours_odt(paras: list) -> list:
+    """Découpe un ODT multi-journées par lignes-date pures (JJ/MM/AAAA) :
+    [(date ISO, [paragraphes de la journée]), ...]. Le préambule (titre, contraintes)
+    est ignoré pour les journées."""
+    sections, cur_d, cur = [], None, []
+    for p in paras:
+        m = re.match(r'^\s*(\d{1,2})/(\d{1,2})/(\d{4})\s*$', p)
+        if m:
+            if cur_d is not None:
+                sections.append((cur_d, cur))
+            cur_d = '%s-%02d-%02d' % (m.group(3), int(m.group(2)), int(m.group(1)))
+            cur = []
+            continue
+        if cur_d is not None:
+            cur.append(p)
+    if cur_d is not None:
+        sections.append((cur_d, cur))
+    return sections
+
+
+def etapes_section(paras: list) -> list:
+    """Étapes d'une section de journée : lignes d'horaire (ligne_heure_simple),
+    description = paragraphes suivants jusqu'à la ligne d'horaire suivante."""
+    out, cur = [], None
+    for p in paras:
+        hs = ligne_heure_simple(p)
+        if hs:
+            heure, fin, titre = hs
+            cur = {'heure': heure, 'heure_fin': fin, 'titre': titre, 'desc': []}
+            out.append(cur)
+        elif cur is not None:
+            cur['desc'].append(p)
+    for e in out:
+        e['desc'] = '\n'.join(e['desc'])
+    return out
+
+
+def geocode_nominatim(lieu: str):
+    """Nominatim — User-Agent ASCII strict (un tiret cadratin casse les en-têtes
+    latin-1) ; l'appelant espacer 1 req/s. Retourne (lat, lon) ou (None, None)."""
+    url = ('https://nominatim.openstreetmap.org/search?format=json&limit=1'
+           '&accept-language=fr&q=' + quote(lieu))
+    req = Request(url, headers={'User-Agent': 'MesSejours-import/1.0 (import personnel ODT sejours)'})
+    try:
+        with urlopen(req, timeout=30) as r:
+            res = json.loads(r.read().decode('utf-8'))
+        if res:
+            return float(res[0]['lat']), float(res[0]['lon'])
+    except Exception:
+        pass
+    return None, None
+
+
 def sha256_file(path: str) -> str:
     h = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -112,6 +195,12 @@ def main():
     ap.add_argument('--report', default=None)
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--sync-etapes', action='store_true', help='ajoute au master les étapes ODT absentes')
+    ap.add_argument('--ajouter-jours', action='store_true',
+                    help='crée les journées ODT ancrées sur une date absente du master '
+                         '(sidecar jour-*.json / *-journees-*.json en priorité : copie sans '
+                         'géocodage ; sinon parse ODT + GPS cache→Nominatim→omis) ; remplace les '
+                         'étapes des journées réécrites (collision de date gagnée par un ODT plus '
+                         'récent) depuis le sidecar jour-*.json de même date ; trie par date')
     a = ap.parse_args()
 
     docs_dir = a.documents or os.path.join(a.odt_dir, 'documents')
@@ -125,8 +214,12 @@ def main():
     m = json.loads(raw)
     root = m['journees']
 
-    # 1. Parse ODT + ancrage
-    odts = sorted(glob.glob(os.path.join(a.odt_dir, '*.odt')))
+    # 1. Parse ODT + ancrage. Ordre : fichier ODT le PLUS RÉCENT d'abord — quand deux
+    # ODT portent la même date (l'utilisateur réécrit une journée, ex. Yanaka.odt qui
+    # remplace « 03 - YANAKA fini avec carte.odt »), le plus récent remplace le jour ;
+    # l'ancien est signalé « remplacé » au rapport.
+    odts = sorted(glob.glob(os.path.join(a.odt_dir, '*.odt')),
+                  key=lambda f: os.path.getmtime(f), reverse=True)
     parse = []
     for f in odts:
         paras = odt_texte(f)
@@ -138,6 +231,9 @@ def main():
     #    avoir bougé côté ODT, le titre non), sinon par date.
     rap = {'journées': [], 'documents': [], 'étapes_ods_absentes': [], 'anomalies': []}
     used = set()
+    pris = {}  # date → fichier ODT déjà apparié (le plus récent gagne la collision)
+    rewrite_dates = set()  # dates d'une collision « remplacée » (ODT plus récent gagnant)
+    creations = []         # ODT ancrés sur une date absente du master (--ajouter-jours)
     for o in parse:
         cle_t = o['titre'].lower()
         jour = None
@@ -156,9 +252,19 @@ def main():
                 if j.get('date') == o['date'] and id(j) not in used:
                     jour = j; break
         if jour is None:
-            rap['journées'].append({'titre': o['titre'], 'action': 'non appariée (absente du master)'})
+            if o['date'] and o['date'] in pris:
+                rap['journées'].append({'titre': o['titre'],
+                                        'action': 'remplacée par un ODT plus récent (%s, même date)' % pris[o['date']]})
+                rewrite_dates.add(o['date'])
+            elif (a.ajouter_jours and o['date']
+                  and o['date'] not in {x.get('date') for x in root}):
+                creations.append(o)  # journée à créer — traitée après la boucle (§8 inchangé)
+            else:
+                rap['journées'].append({'titre': o['titre'], 'action': 'non appariée (absente du master)'})
             continue
         used.add(id(jour))
+        if o['date']:
+            pris[o['date']] = o['fichier']
         if o['date']:
             ancienne = jour.get('date')
             jour['date'] = o['date']
@@ -204,6 +310,114 @@ def main():
                     jour['etapes'].append({'heure': h1, 'heure_fin': h2, 'lieu': e['titre'],
                                            'description': e['desc'], 'lat': c['lat'], 'lon': c['lon']})
 
+    # 2bis. --ajouter-jours : création des journées absentes du master (sidecars validés
+    # en priorité — copie sans re-géocodage — sinon parse ODT), réécriture des journées
+    # dont un ODT plus récent gagne la date, puis tri par date.
+    if a.ajouter_jours:
+        master_abs = os.path.abspath(a.master)
+        sidecars, used_sidecars = [], set()
+        for pat in ('jour-*.json', '*-journees-*.json'):
+            for f in sorted(glob.glob(os.path.join(os.path.dirname(master_abs), pat))):
+                if os.path.abspath(f) == master_abs:
+                    continue
+                try:
+                    sd = json.load(open(f, encoding='utf-8'))
+                except Exception as exc:
+                    rap['anomalies'].append('sidecar %s illisible : %s' % (os.path.basename(f), exc))
+                    continue
+                sidecars.append((os.path.basename(f),
+                                 sd.get('journees') or (sd.get('sejour') or {}).get('journees') or []))
+
+        def dates_master():
+            return {x.get('date') for x in root}
+
+        # (a) création : sidecar validé en priorité (copie brute, PAS de re-géocodage),
+        # sinon parse de l'ODT (sections par lignes-date) avec GPS cache → Nominatim → omis.
+        for o in creations:
+            src = next(((nom, js) for nom, js in sidecars
+                        if any(j.get('date') == o['date'] for j in js)), None)
+            if src is not None:
+                nom_f, js = src
+                used_sidecars.add(nom_f)
+                ajoutees = []
+                for j in js:
+                    if j.get('date') and j['date'] not in dates_master():
+                        root.append(copy.deepcopy(j))
+                        ajoutees.append(j)
+                        for e in j.get('etapes', []):
+                            if e.get('lat') is not None and e.get('lieu'):
+                                geo[e['lieu'].lower().strip()] = {'lat': e['lat'], 'lon': e['lon']}
+                rap['journées'].append({'titre': o['titre'], 'date': o['date'],
+                                        'action': '%d journée(s) créée(s) — copie de %s (pas de géocodage)'
+                                                  % (len(ajoutees), nom_f)})
+                for j in ajoutees:
+                    rap['journées'].append({'titre': j.get('nom') or j.get('date'),
+                                            'action': 'journée ajoutée (copie du sidecar)',
+                                            'date': j.get('date'), 'etapes': len(j.get('etapes', []))})
+            else:
+                interdit = any(GPS_INTERDIT_RE.search(p) for p in o['paras'])
+                creees = 0
+                for d, sec in decouper_jours_odt(o['paras']):
+                    if d in dates_master():
+                        continue
+                    etapes = []
+                    for e in etapes_section(sec):
+                        step = {'heure': e['heure']}
+                        if e['heure_fin']:
+                            step['heure_fin'] = e['heure_fin']
+                        step['lieu'] = e['titre']
+                        step['description'] = e['desc']
+                        if not interdit and e['titre'] and not LIEU_MOUVEMENT_RE.match(e['titre']):
+                            c = geo.get(e['titre'].lower().strip())
+                            if c is not None:
+                                step['lat'], step['lon'] = c['lat'], c['lon']
+                            else:
+                                time.sleep(1.1)  # Nominatim : 1 req/s
+                                lat, lon = geocode_nominatim(e['titre'])
+                                if lat is not None:
+                                    step['lat'], step['lon'] = lat, lon
+                                    geo[e['titre'].lower().strip()] = {'lat': lat, 'lon': lon}
+                        etapes.append(step)
+                    root.append({'date': d, 'nom': o['titre'], 'etapes': etapes})
+                    creees += 1
+                    rap['journées'].append({'titre': o['titre'], 'action': 'journée créée (parse ODT)',
+                                            'date': d, 'etapes': len(etapes),
+                                            'gps': 'omis (contrainte ODT)' if interdit
+                                            else 'cache geo → Nominatim → omis'})
+                if not creees:
+                    rap['journées'].append({'titre': o['titre'],
+                                            'action': 'non appariée (absente du master)'})
+
+        # (b) réécriture : sidecar jour-*.json dont la date est une date de collision
+        # (un ODT plus récent y a remplacé un plus ancien) → la journée master prend SES
+        # ÉTAPES du sidecar ; nom et couverture conservés.
+        for nom_f, js in sidecars:
+            if not nom_f.startswith('jour-'):
+                continue
+            for j in js:
+                d = j.get('date')
+                if d in rewrite_dates:
+                    jour = next((x for x in root if x.get('date') == d), None)
+                    if jour is None:
+                        continue
+                    anciennes = len(jour.get('etapes', []))
+                    jour['etapes'] = copy.deepcopy(j.get('etapes', []))
+                    for e in jour['etapes']:
+                        if e.get('lat') is not None and e.get('lieu'):
+                            geo[e['lieu'].lower().strip()] = {'lat': e['lat'], 'lon': e['lon']}
+                    rap['journées'].append({'titre': jour.get('nom') or d,
+                                            'action': 'étapes remplacées depuis %s '
+                                                      '(réécriture ODT la plus récente)' % nom_f,
+                                            'date': d, 'etapes_avant': anciennes,
+                                            'etapes_apres': len(jour['etapes'])})
+                elif nom_f not in used_sidecars and d in dates_master():
+                    rap['journées'].append({'titre': nom_f,
+                                            'action': 'sidecar ignoré (pas de réécriture ODT pour %s)' % d})
+
+        # (c) tri par date
+        root.sort(key=lambda j: j.get('date') or '')
+        rap['journées'].append({'action': 'master trié par date', 'n_journees': len(root)})
+
     # 3. Documents : hash SHA-256 ; fichier inchangé + document apparie présent en master
     #    → réutilisation du fichier_b64 existant sans relecture (cache docs.json).
     docs_master = m['sejour'].get('documents', [])
@@ -233,16 +447,17 @@ def main():
     out = json.dumps(m, indent=2, ensure_ascii=False).replace('\n', '\r\n')
     rap['dry_run'] = a.dry_run
     rap['dates_master'] = [j.get('date') for j in sorted(m['journees'], key=lambda x: x.get('date') or '')]
+    scratch = os.environ.get('TMPDIR') or os.environ.get('SCRATCH') or os.path.expanduser('~')
+    backup = os.path.join(scratch, 'master-backup-%s.json' % datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
+    if not a.dry_run:
+        rap['backup'] = backup
     if a.report:
         json.dump(rap, open(a.report, 'w', encoding='utf-8'), indent=2, ensure_ascii=False)
     json.dump(geo, open(geo_path, 'w', encoding='utf-8'), indent=2, ensure_ascii=False)
     json.dump(docs_cache, open(docs_path, 'w', encoding='utf-8'), indent=2, ensure_ascii=False)
     if not a.dry_run:
-        scratch = os.environ.get('TMPDIR') or os.environ.get('SCRATCH') or os.path.expanduser('~')
-        backup = os.path.join(scratch, 'master-backup-%s.json' % datetime.datetime.now().strftime('%Y%m%d-%H%M%S'))
         shutil.copyfile(a.master, backup)
         open(a.master, 'w', encoding='utf-8', newline='').write(out)
-        rap['backup'] = backup
     print(json.dumps(rap, indent=2, ensure_ascii=False))
 
 
