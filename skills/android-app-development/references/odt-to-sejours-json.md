@@ -93,7 +93,13 @@ fichier en JSON importable par l'app.
   relire la DB. Réassigner (ou ne modifier qu'une seule liste) avant de réécrire le fichier.
 - `ordre` = 1.0, 2.0… (position dans le voyage).
 
-## 5. Vérification
+## Vitesse d'exécution (import)
+
+- **Mono-passe** : regrouper parse → diff → écriture → rapport en UNE exécution de script (ou une seule série d'appels) ; chaque tour de réflexions entre deux outils coûte 30 à 130 s sur modèle local — c'est le poste de temps n°1 (mesuré : ~60 % du temps total d'une régénération).
+- **Vérifier par le rapport de changements uniquement** : ne pas relire d'artefacts intermédiaires après écriture du master (risque d'artefacts périmés) ; le rapport (journées modifiées/ajoutées/supprimées, documents rattachés/créés, étapes géocodées, anomalies) EST la vérification.
+- **Caches** : coords réutilisées du master par titre (ou heure+titre) — pas de Nominatim sauf étapes nouvelles ; dump ODT parsé réutilisable entre relances.
+
+- **Un séjour sans hôtel pour certaines journées est NORMAL** (tous les hôtels ne sont pas réservés) : ne pas le signaler comme anomalie ni tenter d'y remédier lors de la génération ; seule la contradiction hôtel-réservation réel (dates réservées vs journées) mérite une question à l'utilisateur.
 
 1. `adb push` du JSON (chemin Windows scratch, pas `/tmp` MSYS) dans Téléchargements.
 2. Import via Menu principal → « Importer un séjour (JSON) » ; le picker français affiche
