@@ -5,9 +5,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Point
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
 import com.aurel.sejours.data.Db
 import com.aurel.sejours.data.DocumentType
 import com.aurel.sejours.data.Etape
@@ -15,11 +18,16 @@ import com.aurel.sejours.data.Journee
 import com.aurel.sejours.data.Sejour
 import com.aurel.sejours.util.Dates
 import com.aurel.sejours.util.DistancesPied
+import com.aurel.sejours.util.Grappe
 import com.aurel.sejours.util.Icons
 import com.aurel.sejours.util.encodeTrame
+import com.aurel.sejours.util.grouper
 import com.aurel.sejours.util.segmentsMarche
 import org.json.JSONArray
 import org.json.JSONObject
+import org.osmdroid.events.MapAdapter
+import org.osmdroid.events.ScrollEvent
+import org.osmdroid.events.ZoomEvent
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
@@ -59,6 +67,35 @@ class CarteJournee(
     private var dernieresEtapes: List<Etape> = emptyList()
     private var dernierHotelId: Long? = null
 
+    // --- Grappes (clustering par grille pixel, maquette validée) ---
+    /** Côté d'une cellule de la grille, en pixels écran (maquette : 64 px). */
+    private val celluleGrappePx = 64.0
+    /** Marqueurs actuellement posés sur la carte (hors grappes). */
+    private val marqueursPoses = ArrayList<Marker>()
+    /** Grappes (bulles numérotées) actuellement posées sur la carte. */
+    private val grappesPosees = ArrayList<MarqueurGrappe>()
+    private val handlerGrappes = Handler(Looper.getMainLooper())
+    private var recalculAttendant: Runnable? = null
+
+    /** Recalcule le clustering à chaque changement de zoom ET de décalage,
+     *  avec un debounce (~80 ms) pour ne pas recaler à chaque image du
+     *  défilement. L'événement n'est pas consommé (retour false). */
+    private val ecouteurGrappes = object : MapAdapter() {
+        override fun onScroll(event: ScrollEvent): Boolean {
+            planifierRecalculGrappes()
+            return false
+        }
+
+        override fun onZoom(event: ZoomEvent): Boolean {
+            planifierRecalculGrappes()
+            return false
+        }
+    }
+
+    init {
+        map.addMapListener(ecouteurGrappes)
+    }
+
     private val resources get() = map.context.resources
 
     /** Un trajet sauvegardé : identifiant, extrémités, géométrie complète. */
@@ -79,6 +116,7 @@ class CarteJournee(
     /** Recadre la carte au prochain rafraîchissement (retour d'un ajout). */
     fun recadrer() {
         cadreFait = false
+        planifierRecalculGrappes()
     }
 
     /** Bascule (menu ⋮ de [JourneeActivity]) des segments de marche pointillés
@@ -169,6 +207,9 @@ class CarteJournee(
     fun majMarqueurs(journee: Journee, etapes: List<Etape>) {
         markers.forEach { map.overlays.remove(it) }
         markers.clear()
+        grappesPosees.forEach { map.overlays.remove(it) }
+        grappesPosees.clear()
+        marqueursPoses.clear()
         marches.forEach { map.overlays.remove(it) }
         marches.clear()
         markerParEtapeId.clear()
@@ -260,10 +301,12 @@ class CarteJournee(
         // Segments de marche pointillés (s'ils sont activés) : tracés avant
         // les marqueurs pour que ceux-ci restent au-dessus.
         if (segmentsMarchesVisibles) tracerSegmentsMarches()
-        // Les marqueurs sont ajoutés après la ligne : ils restent au-dessus.
-        // Le clic ouvre la bulle « étiquette » ; le masquage au clic carte
-        // vide est géré par MiniCarte.bulleSurClicVide.
-        markers.forEach { m -> map.overlays.add(MiniCarte.bulleMarker(map, m)) }
+        // Les marqueurs sont ajoutés APRÈS les polylignes : ils restent
+        // au-dessus (ordre conservé). Regroupement en grappes (cellule
+        // pixel de 64 px) : groupe de 1 → marqueur inchangé avec sa bulle
+        // « étiquette » (le masquage au clic carte vide est géré par
+        // MiniCarte.bulleSurClicVide) ; groupe ≥ 2 → bulle numérotée teal.
+        appliquerGrappes()
         // Premier affichage (ouverture / changement de journée) : la carte cadre
         // tous les points. Au retour depuis un détail, le zoom de l'utilisateur
         // est conservé.
@@ -303,6 +346,98 @@ class CarteJournee(
         )
     }
 
+    // --- Clustering par grille pixel (grappes maison, maquette validée) ---
+
+    /** Recalcul différé (~80 ms) du clustering : le debounce évite de
+     *  recalculer à chaque image pendant un défilement ou un zoom animé.
+     *  Appelé par [ecouteurGrappes] (zoom ET décalage), [recadrer] et le
+     *  repli de [appliquerGrappes] quand la carte n'est pas encore posée. */
+    private fun planifierRecalculGrappes() {
+        recalculAttendant?.let { handlerGrappes.removeCallbacks(it) }
+        val r = Runnable {
+            recalculAttendant = null
+            // Carte détachée/détruite : on abandonne le reclassement.
+            if (map.isAttachedToWindow) appliquerGrappes()
+        }
+        recalculAttendant = r
+        handlerGrappes.postDelayed(r, 80L)
+    }
+
+    /** (Re)place marqueurs simples et grappes sur la carte, TOUJOURS après
+     *  les polylignes (ordre conservé) : projection pixel de chaque point
+     *  éligible ([map.projection]), regroupement par cellule de
+     *  [celluleGrappePx] px ([grouper]). Groupe de 1 → le marqueur existant
+     *  inchangé (bulle « étiquette ») ; groupe ≥ 2 → bulle numérotée
+     *  [MarqueurGrappe] (clic = zoom +2, pas de bulle), posée au-dessus des
+     *  marqueurs simples comme la maquette. */
+    private fun appliquerGrappes() {
+        grappesPosees.forEach { map.overlays.remove(it) }
+        grappesPosees.clear()
+        marqueursPoses.forEach { map.overlays.remove(it) }
+        marqueursPoses.clear()
+        if (markers.isEmpty()) {
+            map.invalidate()
+            return
+        }
+        if (map.width <= 0 || map.height <= 0) {
+            // Carte pas encore mise en page : projection pixel non fiable.
+            // Marqueurs simples d'abord (comportement actuel), reclassement
+            // dès que la carte est posée.
+            poserMarqueursSimples()
+            if (map.isAttachedToWindow) planifierRecalculGrappes()
+            return
+        }
+        val pt = Point()
+        val coords = ArrayList<Pair<Double, Double>>(markers.size)
+        for (m in markers) {
+            map.projection.toPixels(m.position, pt)
+            coords.add(pt.x.toDouble() to pt.y.toDouble())
+        }
+        val groupes = grouper(coords, celluleGrappePx)
+        // Rattachement marqueur → groupe par coordonnée pixel : deux points
+        // au pixel identique tombent dans la même cellule, donc dans le
+        // même groupe — le rapprochement par valeur est sans ambiguïté.
+        val parPixel = HashMap<Pair<Double, Double>, Grappe>()
+        for (g in groupes)
+            for (p in g.points)
+                parPixel[p] = g
+        val parGroupe = LinkedHashMap<Grappe, MutableList<Marker>>()
+        for (i in markers.indices) {
+            val g = parPixel[coords[i]] ?: continue
+            parGroupe.getOrPut(g) { mutableListOf() }.add(markers[i])
+        }
+        // Marques simples d'abord…
+        for (membres in parGroupe.values)
+            if (membres.size == 1) {
+                val m = membres[0]
+                map.overlays.add(MiniCarte.bulleMarker(map, m))
+                marqueursPoses.add(m)
+            }
+        // …puis les grappes (au-dessus, comme la maquette : bulle > goutte).
+        for ((g, membres) in parGroupe) {
+            if (membres.size < 2) continue
+            val centre = GeoPoint(0.0, 0.0)
+            map.projection.fromPixels(
+                g.centrePixel.first.toInt(), g.centrePixel.second.toInt(), centre
+            )
+            val grappe = MarqueurGrappe(
+                map, centre, membres.size, membres.mapNotNull { it.title }
+            )
+            map.overlays.add(grappe)
+            grappesPosees.add(grappe)
+        }
+        map.invalidate()
+    }
+
+    /** Pose tous les marqueurs un par un (repli quand la projection n'est
+     *  pas encore fiable : carte pas mise en page). */
+    private fun poserMarqueursSimples() {
+        markers.forEach { m ->
+            map.overlays.add(MiniCarte.bulleMarker(map, m))
+            marqueursPoses.add(m)
+        }
+    }
+
     /** Au clic sur une étape : son marqueur passe au premier plan (au-dessus des
      *  autres) et son numéro s'agrandit pour le repérer. */
     fun mettreEnAvant(e: Etape) {
@@ -313,8 +448,13 @@ class CarteJournee(
             numeroParMarker[ancien]?.let { ancien.setIcon(iconeNumero(it)) }
         }
         // Dessiné en dernier : il passe au-dessus des autres marqueurs.
-        map.overlays.remove(m)
-        map.overlays.add(m)
+        // S'il est actuellement regroupé dans une grappe, il n'est pas dans
+        // les overlays : on ne fait que grossir son icône ; le prochain
+        // recalcul (zoom/décalage) le reposera seul ou groupé.
+        if (marqueursPoses.contains(m)) {
+            map.overlays.remove(m)
+            map.overlays.add(m)
+        }
         val num = numeroParMarker[m]
         if (num != null) {
             m.setIcon(iconeNumero(num, grosse = true))

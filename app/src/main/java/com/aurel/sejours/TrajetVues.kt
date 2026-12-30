@@ -422,7 +422,13 @@ object MiniCarte {
                         val dx = (mp.x - tap.x).toDouble()
                         val dy = (mp.y - tap.y).toDouble()
                         if (Math.hypot(dx, dy) < 44 * d) {
-                            m.showInfoWindow()
+                            if (m is MarqueurGrappe) {
+                                // Grappe : pas de bulle — clic = zoom +2
+                                // centré sur la grappe (maquette validée).
+                                m.clicSurGrappe(map)
+                            } else {
+                                m.showInfoWindow()
+                            }
                             return true
                         }
                     }
