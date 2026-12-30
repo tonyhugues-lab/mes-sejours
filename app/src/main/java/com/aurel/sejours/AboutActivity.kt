@@ -5,9 +5,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import com.aurel.sejours.data.Db
 import com.aurel.sejours.databinding.ActivityAboutBinding
 
-/** Écran « À propos » : numéro de version et permissions accordées à l'app. */
+/** Écran « À propos » : numéro de version, volumes en base et permissions accordées à l'app. */
 class AboutActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityAboutBinding
@@ -36,6 +37,7 @@ class AboutActivity : AppCompatActivity() {
         val sb = StringBuilder()
         sb.appendLine("Mes Séjours")
         sb.appendLine("Version ${info.versionName} (code $code)")
+        sb.appendLine(volumesEnBase())
         sb.appendLine()
         sb.appendLine("Permissions :")
         val libelles = mapOf(
@@ -62,6 +64,27 @@ class AboutActivity : AppCompatActivity() {
             sb.appendLine("• $libelle — $etat")
         }
         binding.tvAbout.text = sb.toString()
+    }
+
+    /** Ligne « En base : … » avec les volumes des tables de données,
+     *  pluriels français calculés (1 séjour / 2 séjours, 1 journée / 2 journées…).
+     *  Les photos de la galerie ne sont jamais stockées en base (MediaStore) :
+     *  elles ne sont donc pas comptées ici. */
+    private fun volumesEnBase(): String {
+        val db = Db.of(this)
+        val libelles = mapOf(
+            "sejours" to arrayOf("séjour", "séjours"),
+            "journees" to arrayOf("journée", "journées"),
+            "etapes" to arrayOf("étape", "étapes"),
+            "documents" to arrayOf("document", "documents"),
+        )
+        val parties = ArrayList<String>()
+        for ((table, n) in db.volumes()) {
+            val (singulier, pluriel) = libelles[table] ?: continue
+            val mot = if (n > 1) pluriel else singulier
+            parties.add("$n $mot")
+        }
+        return "En base : " + parties.joinToString(" · ")
     }
 
     private fun estDangereuse(perm: String): Boolean = try {

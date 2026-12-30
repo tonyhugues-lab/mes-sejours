@@ -250,6 +250,23 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sejou
             .useCursor { c -> return if (c.moveToFirst()) c.getLong(0) else 0 }
     }
 
+    // ---------- Volumes en base (page « À propos ») ----------
+
+    /** Nombre de lignes d'une table de données (COUNT simple, thread appelant). */
+    fun nbLignes(table: String): Long =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM $table", null)
+            .useCursor { c -> return if (c.moveToFirst()) c.getLong(0) else 0 }
+
+    /** Volumes des tables de données : (nom de table, nombre de lignes).
+     *  Les photos de la galerie ne sont jamais stockées en base (voir Galerie),
+     *  elles ne figurent donc pas ici. */
+    fun volumes(): List<Pair<String, Long>> = listOf(
+        "sejours" to nbLignes("sejours"),
+        "journees" to nbLignes("journees"),
+        "etapes" to nbLignes("etapes"),
+        "documents" to nbLignes("documents"),
+    )
+
     // ---------- Documents ----------
 
     private fun curseurDocument(c: Cursor) = DocumentItem(

@@ -108,6 +108,33 @@ class DbTest {
     }
 
     @Test
+    fun volumesToutesTables() {
+        // Sème 2 séjours, 2 journées, 3 étapes, 1 document et vérifie les comptes.
+        // Les photos de la galerie ne sont jamais stockées en base : hors périmètre.
+        val sid1 = sejourMinimal("A")
+        val sid2 = sejourMinimal("B")
+        val j1 = db.insertJournee(sid1, "2027-06-01", "J1", null, null, null, null, null, null, null, null)
+        val j2 = db.insertJournee(sid2, "2027-07-01", "J2", null, null, null, null, null, null, null, null)
+        db.insertEtape(j1, "10:00", "Lieu", "desc", null, null, null)
+        db.insertEtape(j1, "11:00", "Lieu2", "desc", null, null, null)
+        db.insertEtape(j2, "09:00", "Lieu3", "desc", null, null, null)
+        db.insertDocument(
+            sid1, "Doc", DocumentType.VISITE, null, null, null, null, null, null, null, null
+        )
+        assertEquals(
+            mapOf(
+                "sejours" to 2L,
+                "journees" to 2L,
+                "etapes" to 3L,
+                "documents" to 1L,
+            ),
+            db.volumes().toMap()
+        )
+        // Comptage simple par table aussi disponible.
+        assertEquals(2L, db.nbLignes("sejours"))
+    }
+
+    @Test
     fun traceSauvegardeeEtDistance() {
         val sid = sejourMinimal()
         val jid = db.insertJournee(sid, "2027-06-01", "J1", null, null, null, null, null, null, null, null)
