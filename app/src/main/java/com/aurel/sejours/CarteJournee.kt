@@ -20,6 +20,7 @@ import com.aurel.sejours.util.Dates
 import com.aurel.sejours.util.DistancesPied
 import com.aurel.sejours.util.Grappe
 import com.aurel.sejours.util.Icons
+import com.aurel.sejours.util.disperser
 import com.aurel.sejours.util.encodeTrame
 import com.aurel.sejours.util.grouper
 import com.aurel.sejours.util.segmentsMarche
@@ -50,11 +51,34 @@ class CarteJournee(
     private val estTrajet: (Etape) -> Boolean
 ) {
 
+    private companion object {
+        /** Zoom à partir duquel les étapes saisies aux coordonnées EXACTEMENT
+         *  identiques sont dispersées en éventail au lieu de rester superposées
+         *  dans une grappe hexagone. POURQUOI 16 : à ce niveau, l'utilisateur
+         *  zoome pour distinguer chaque étape ; en dessous, la vue « quartier »
+         *  garde la grappe hexagone, plus lisible. */
+        const val SEUIL_DEGROUILLEMENT = 16.0
+
+        /** Zoom à partir duquel le clustering est TOTALEMENT désactivé : tous
+         *  les marqueurs sont posés un par un, même proches. POURQUOI 17 : une
+         *  cellule de grille de 64 px mesure encore ~29 m au zoom 18, donc
+         *  deux points proches mais non identiques (ex. Sensō-ji / Sensō-ji
+         *  illuminé, ~3 m) restent dans la même cellule et la bulle hexagonale
+         *  subsiste au zoom max. Au-delà du zoom 17, l'utilisateur veut chaque
+         *  point, pas une bulle. */
+        const val SEUIL_SANS_GRAPPE = 17.0
+    }
+
     private val markers = ArrayList<Marker>()
 
     // Marqueur d'une étape (par id) + son numéro, pour le mettre en avant au clic.
     private val markerParEtapeId = HashMap<Long, Marker>()
     private val numeroParMarker = HashMap<Marker, Int>()
+    // Coordonnée DB (ancre) d'origine de chaque marqueur. La position du
+    // marqueur peut être décalée à l'affichage — dispersion des mêmes
+    // coordonnées au grand zoom (voir [appliquerGrappes]) — mais l'ancre,
+    // elle, reste la vraie coordonnée (tri, titre, prochain recalcul).
+    private val ancreParMarker = HashMap<Marker, GeoPoint>()
     private var marqueurMisEnAvant: Marker? = null
     private var cadreFait = false // cadrage auto effectué sur cet écran
     private val traces = ArrayList<Polyline>()
@@ -214,6 +238,7 @@ class CarteJournee(
         marches.clear()
         markerParEtapeId.clear()
         numeroParMarker.clear()
+        ancreParMarker.clear()
         marqueurMisEnAvant = null
         dernieresEtapes = etapes
         dernierHotelId = db.hotelAssocie(sejourId, journee.date)?.id
@@ -224,7 +249,11 @@ class CarteJournee(
         var numero = 0
         for ((_, e) in avecCoord) {
             val m = Marker(map)
-            m.position = GeoPoint(e.lat!!, e.lon!!)
+            // Ancre = coordonnée DB de l'étape. La position affichée pourra être
+            // décalée par la dispersion des mêmes coordonnées au grand zoom ;
+            // l'ancre, elle, ne bouge pas.
+            val ancre = GeoPoint(e.lat!!, e.lon!!)
+            m.position = ancre
             if (estTrajet(e)) {
                 // Un trajet enregistré n'est pas une étape : pastille transport.
                 m.setIcon(iconeEmoji("🚆"))
@@ -237,8 +266,9 @@ class CarteJournee(
             m.title = e.lieu?.ifEmpty { null } ?: e.description.ifEmpty { null } ?: "Étape"
             m.snippet = e.heure
             markers.add(m)
+            ancreParMarker[m] = ancre
             markerParEtapeId[e.id] = m
-            points.add(GeoPoint(e.lat!!, e.lon!!))
+            points.add(ancre)
         }
         // Les hôtels du séjour (avec position) apparaissent avec une icône hôtel,
         // seulement si la journée tombe dans leur période de séjour.
@@ -256,6 +286,7 @@ class CarteJournee(
                 m.title = d.nom
                 m.snippet = "Hôtel" + (d.date?.let { " · ${Dates.court(d.date)}" } ?: "")
                 markers.add(m)
+                ancreParMarker[m] = hp
                 points.add(hp)
             }
         }
@@ -270,6 +301,7 @@ class CarteJournee(
             m.title = "Départ : ${journee.departNom ?: ""}"
             m.snippet = "Point de départ"
             markers.add(m)
+            ancreParMarker[m] = dp
             points.add(dp)
         }
         val arrLat = journee.arriveeLat
@@ -283,6 +315,7 @@ class CarteJournee(
             m.title = "Arrivée : ${journee.arriveeNom ?: ""}"
             m.snippet = "Point d'arrivée"
             markers.add(m)
+            ancreParMarker[m] = ap
             points.add(ap)
         }
         // Tous les trajets sauvegardés (entre étapes, hôtel↔étape, etc.)
@@ -363,13 +396,30 @@ class CarteJournee(
         handlerGrappes.postDelayed(r, 80L)
     }
 
-    /** (Re)place marqueurs simples et grappes sur la carte, TOUJOURS après
-     *  les polylignes (ordre conservé) : projection pixel de chaque point
-     *  éligible ([map.projection]), regroupement par cellule de
-     *  [celluleGrappePx] px ([grouper]). Groupe de 1 → le marqueur existant
-     *  inchangé (bulle « étiquette ») ; groupe ≥ 2 → bulle numérotée
-     *  [MarqueurGrappe] (clic = zoom +2, pas de bulle), posée au-dessus des
-     *  marqueurs simples comme la maquette. */
+    /** (Re)place marqueurs simples, marqueurs dispersés et grappes sur la
+     *  carte, TOUJOURS après les polylignes (ordre conservé) : projection
+     *  pixel de chaque point éligible ([map.projection]) depuis son ancre DB,
+     *  regroupement par cellule de [celluleGrappePx] px ([grouper]).
+     *
+     *  Groupe de 1 → le marqueur existant inchangé (bulle « étiquette ») ;
+     *  groupe ≥ 2 → bulle numérotée [MarqueurGrappe] (clic = zoom +2, pas de
+     *  bulle), posée au-dessus des marqueurs simples comme la maquette.
+     *
+     *  DISPERSION DES MÊMES COORDONNÉES : deux étapes saisies au point
+     *  EXACTEMENT identique (ex. 35.71425/139.7889) projettent au MÊME pixel
+     *  à tout zoom — la grille ne dépend que du pixel — donc elles tombent
+     *  toujours dans la même cellule et la grappe hexagone ne se résout
+     *  jamais, même au zoom max. Au-delà de [SEUIL_DEGROUILLEMENT], ces
+     *  marqueurs court-circuitent la grille et sont posés un par un, écartés
+     *  sur un cercle ([disperser], rayon 16 dp) ; leur [Marker.position]
+     *  porte le point affiché, l'ancre DB restant dans [ancreParMarker] pour
+     *  le tri, le titre et le prochain recalcul. En dessous du seuil,
+     *  comportement inchangé : tous les marqueurs vont à la grille. Au-delà
+     *  de [SEUIL_SANS_GRAPPE] (17), le clustering est carrément désactivé :
+     *  tous les marqueurs sont posés un par un (éventail conservé pour les
+     *  mêmes-coordonnées), car une cellule de 64 px reste ~29 m au zoom 18.
+     *  Le recalcul au zoom est déjà déclenché par [ecouteurGrappes] (debounce),
+     *  donc la dispersion se réapplique en franchissant le seuil. */
     private fun appliquerGrappes() {
         grappesPosees.forEach { map.overlays.remove(it) }
         grappesPosees.clear()
@@ -388,10 +438,77 @@ class CarteJournee(
             return
         }
         val pt = Point()
+        // Ancre DB de chaque marqueur : projection et regroupement repartent
+        // toujours de là (la position affichée peut avoir été décalée par une
+        // dispersion précédente ; l'ancre, elle, ne bouge pas).
+        val ancres = ArrayList<GeoPoint>(markers.size)
+        for (m in markers) ancres.add(ancreParMarker[m] ?: m.position)
+
+        val dispersion = map.zoomLevelDouble >= SEUIL_DEGROUILLEMENT
+        // Décalages de la dispersion : un par marqueur, (0,0) s'il est seul à
+        // ses coordonnées. Calculés seulement au grand zoom ; en dessous,
+        // tout va à la grille (comportement actuel inchangé).
+        val decalages = if (dispersion) {
+            val rayonPx = 16.0 * resources.displayMetrics.density.toDouble()
+            disperser(ancres.map { it.latitude to it.longitude }, rayonPx)
+        } else {
+            List(markers.size) { 0.0 to 0.0 }
+        }
+
+        // ZOOM TRÈS ÉLEVÉ : clustering désactivé, chaque marqueur posé un par
+        // un. POURQUOI : une cellule de grille de 64 px reste ~29 m au zoom 18
+        // (1 px ≈ 0,45 m au z18), donc deux points proches mais non identiques
+        // (ex. Sensō-ji / Sensō-ji illuminé, ~3 m) tombent dans la MÊME cellule
+        // et la bulle hexagonale subsiste au zoom max — or au-delà du zoom 17
+        // l'utilisateur veut chaque point, pas une bulle. SEUIL_SANS_GRAPPE
+        // (17) > SEUIL_DEGROUILLEMENT (16), donc la dispersion est ici toujours
+        // active : les mêmes-coordonnées gardent leur éventail, les autres
+        // sont posés à leur ancre (décalage (0,0)).
+        val sansGrappe = map.zoomLevelDouble >= SEUIL_SANS_GRAPPE
+        if (sansGrappe) {
+            for (i in markers.indices) {
+                val m = markers[i]
+                val ancre = ancres[i]
+                val (dx, dy) = decalages[i]
+                map.projection.toPixels(ancre, pt)
+                val affiche = GeoPoint(0.0, 0.0)
+                map.projection.fromPixels(
+                    (pt.x + dx).toInt(), (pt.y + dy).toInt(), affiche
+                )
+                m.position = affiche
+                map.overlays.add(MiniCarte.bulleMarker(map, m))
+                marqueursPoses.add(m)
+            }
+            map.invalidate()
+            return
+        }
+
+        // Séparation : les mêmes-coordonnées (décalage non nul) sont posés un
+        // par un à ancre pixel + décalage ; les autres passent par la grille.
         val coords = ArrayList<Pair<Double, Double>>(markers.size)
-        for (m in markers) {
-            map.projection.toPixels(m.position, pt)
-            coords.add(pt.x.toDouble() to pt.y.toDouble())
+        val indicesGrille = ArrayList<Int>(markers.size)
+        for (i in markers.indices) {
+            val m = markers[i]
+            val ancre = ancres[i]
+            val (dx, dy) = decalages[i]
+            if (dispersion && (dx != 0.0 || dy != 0.0)) {
+                // Mêmes coordonnées : éventail autour de l'ancre du groupe.
+                map.projection.toPixels(ancre, pt)
+                val affiche = GeoPoint(0.0, 0.0)
+                map.projection.fromPixels(
+                    (pt.x + dx).toInt(), (pt.y + dy).toInt(), affiche
+                )
+                m.position = affiche
+                map.overlays.add(MiniCarte.bulleMarker(map, m))
+                marqueursPoses.add(m)
+            } else {
+                // Remise sur l'ancre DB (annule un décalage éventuel d'un
+                // recalcul précédent, ex. retour sous le seuil), puis grille.
+                m.position = ancre
+                map.projection.toPixels(ancre, pt)
+                coords.add(pt.x.toDouble() to pt.y.toDouble())
+                indicesGrille.add(i)
+            }
         }
         val groupes = grouper(coords, celluleGrappePx)
         // Rattachement marqueur → groupe par coordonnée pixel : deux points
@@ -402,9 +519,9 @@ class CarteJournee(
             for (p in g.points)
                 parPixel[p] = g
         val parGroupe = LinkedHashMap<Grappe, MutableList<Marker>>()
-        for (i in markers.indices) {
-            val g = parPixel[coords[i]] ?: continue
-            parGroupe.getOrPut(g) { mutableListOf() }.add(markers[i])
+        for (j in coords.indices) {
+            val g = parPixel[coords[j]] ?: continue
+            parGroupe.getOrPut(g) { mutableListOf() }.add(markers[indicesGrille[j]])
         }
         // Marques simples d'abord…
         for (membres in parGroupe.values)

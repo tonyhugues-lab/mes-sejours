@@ -65,3 +65,62 @@ fun grouper(coords: List<Pair<Double, Double>>, cellPx: Double): List<Grappe> {
         Grappe(cellule = cellule, points = points, centrePixel = centreX to centreY)
     }
 }
+
+/**
+ * Décalages en pixels pour disperser des coordonnées identiques.
+ *
+ * POURQUOI : deux étapes saisies aux coordonnées EXACTEMENT identiques
+ * (ex. « Achats Kappabashi » et « Kappabashi-dōri shopping street »,
+ * 35.71425/139.7889) projettent au MÊME pixel à tout zoom — la grille de
+ * [grouper] ne dépend que du pixel projeté, donc ces points tombent
+ * toujours dans la même cellule et la grappe hexagone ne se résout
+ * jamais, même au zoom maximum. Au grand zoom, l'utilisateur veut voir
+ * chaque étape : cette fonction écarte les doublons sur un cercle plutôt
+ * que de les superposer.
+ *
+ * REGROUPEMENT : deux coordonnées sont considérées identiques si leur
+ * arrondi à 1e-6 degré (≈ 10 cm) coïncide — sous cette précision, deux
+ * points saisis séparément au même endroit sont le même point.
+ *
+ * Pour chaque groupe de k ≥ 2 membres, renvoie k décalages en pixels sur
+ * un cercle de rayon [rayonPx] : angle de départ -90° (haut de l'écran),
+ * pas de 360/k dans le sens horaire, ordre d'apparition conservé (le
+ * i-ème membre du groupe reçoit le i-ème décalage). Un groupe d'un seul
+ * membre reçoit le décalage (0,0) — rien à disperser.
+ *
+ * Les décalages seules sont renvoyées, alignées sur [coords] (même
+ * longueur, même ordre) : l'appelant pose chaque membre à l'ancre du
+ * groupe — la coordonnée du PREMIER membre — plus son décalage. Les
+ * coordonnées des membres d'un groupe restent donc celle de l'ancre.
+ *
+ * Logique pure JVM : aucune référence Android ni osmdroid (comme [grouper]).
+ */
+fun disperser(
+    coords: List<Pair<Double, Double>>,
+    rayonPx: Double
+): List<Pair<Double, Double>> {
+    require(rayonPx > 0) { "rayonPx doit être strictement positif" }
+    if (coords.isEmpty()) return emptyList()
+
+    // Regroupement par coordonnées identiques (arrondi à 1e-6 degré),
+    // ordre d'apparition des groupes et des membres conservé.
+    val parCle = LinkedHashMap<Pair<Long, Long>, MutableList<Int>>()
+    for ((i, c) in coords.withIndex()) {
+        val cle = Math.round(c.first * 1e6) to Math.round(c.second * 1e6)
+        parCle.getOrPut(cle) { mutableListOf() }.add(i)
+    }
+
+    // Décalage (0,0) par défaut : les groupes d'un seul membre le gardent.
+    val decalages = MutableList(coords.size) { 0.0 to 0.0 }
+    for ((_, indices) in parCle) {
+        val k = indices.size
+        if (k < 2) continue
+        for ((j, i) in indices.withIndex()) {
+            // -90° = haut de l'écran ; pas horaire de 360/k entre deux membres.
+            val angle = Math.toRadians(-90.0 + j * 360.0 / k)
+            decalages[i] =
+                rayonPx * Math.cos(angle) to rayonPx * Math.sin(angle)
+        }
+    }
+    return decalages
+}
