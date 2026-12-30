@@ -1,0 +1,186 @@
+# Extraire un carnet de voyage ODT → JSON d'import « Mes Séjours »
+
+L'utilisateur rédige ses journées de voyage en OpenDocument (.odt) dans un dossier numéroté
+(ex. `C:\Users\<user>\Downloads\<Ville>\01 - <PLACES>.odt`). Recette vérifiée pour convertir un
+fichier en JSON importable par l'app.
+
+## 1. Lire l'ODT
+
+- Un .odt est un **zip** : `content.xml` porte le texte, `Pictures/*` les images embarquées
+  (cartes illustrées, photos) — extraire l'image de la journée qui correspond à la carte/plan
+  comme image de couverture. Un carnet MULTI-JOURS peut porter plusieurs images : les mapper
+  dans l'ordre des sections du document (Jour 1/2/3) via leur position dans `content.xml`
+  (occurrences « Pictures/ » + titres/paragraphes précédents) ; écarter les images non
+  cartographiques (photo d'icône, logo). Redimensionner avant base64 (vignette ≤ ~1000 px,
+  JPEG q≈78) pour garder le JSON transportable.
+- **Positionner chaque image dans le document** : scanner `content.xml` avec UN SEUL regex
+  alternant `xlink:href="Pictures/([^"]+)"` et les paragraphes `((?:(?!xlink:href).)*?)`
+  (le lookahead négatif empêche l'alternative paragraphe d'avaler une image — avec un regex
+  naïf les images disparaissent du scan). Mémoriser le dernier paragraphe texte vu avant
+  chaque image pour la rattacher. Image juste après le titre/parcours = carte d'ensemble →
+  couverture ; image coincée entre deux sections d'étapes = image de cette étape → document
+  lié à l'étape (voir §4).
+- Paragraphes : regex `<text:p[^>]*>(.*?)</text:p>`, puis strip des tags internes et
+  décodage des entités (`&amp;`…). Conserver l'ordre des paragraphes.
+- **Piège nom de fichier** : les noms exportés LibreOffice/Word peuvent contenir des espaces
+  insécables (U+00A0, ex. « … carte\xa0fini… »). Un chemin littéral en Python échoue en
+  FileNotFoundError ; **globber par préfixe** (`glob(r'…\Tokyo\01*')`) au lieu du nom exact.
+
+## 2. Structure typique du carnet
+
+- Titre : « JOUR n » + noms de lieux séparés par →. Le « JOUR n » DU TEXTE fait foi pour la position dans le voyage ; le numéro de fichier (01, 02…) est un simple indice et peut ne pas correspondre (observé : fichier 01 contient « JOUR 4 », fichier 04 « JOUR 5 »). Si l'utilisateur ne connaît pas l'ordre, le déduire des contraintes internes aux documents (numéros « JOUR n » explicites, références de jour de semaine type « samedi et dimanche », jours de fermeture) puis exposer les hypothèses ; la date d'import reste modifiable dans l'app.
+- **Règle générique de datation (demande utilisateur 2026-12-30) : le script de conversion/import ne doit JAMAIS forcer de dates.** (1) Si le carnet porte une date (imprimée sur la carte/la couverture, ou note explicite type « ajout de la date 17/05/2027 », « on va partir le 16 de Tokyo ») → elle est prise en compte telle quelle comme ancre, et les journées du même carnet se suivent naturellement (+1 jour par « Jour n »). (2) Si AUCUNE date : les dates des journées **se suivent selon la lecture des ODT** — ordre de lecture = marqueurs internes « JOUR n » d'abord, ordre des fichiers à défaut — en reprenant au lendemain de la dernière journée connue (ou du 1er jour du séjour) ; exposer la séquence retenue à l'utilisateur.
+- Créneaux au format « 7h00 – 9h00 », « 11h45 – 13h00 », « 17h00/17h30+ » : chaque créneau
+  porte un lieu, une description (paragraphes suivants), des adresses japonaises dans le texte
+  (ex. 1-6-8 Jingumae), des notes à ne pas perdre (goshuin, tampons, horaires à revérifier).
+- Le titre du fichier donne le nom de la journée (parties avant « → »).
+- **Date imprimée sur le document ≠ date à attribuer** : la carte illustrée embarquée peut porter sa propre date (ex. « lundi 11 mai 2027 ») ; avant de la reprendre comme `date` de la journée, vérifier qu'elle ne collisionne pas avec une journée existante du JSON cible — l'import fusionne PAR DATE et remplace les étapes (écrasement silencieux d'une journée voisine). Collision → première date libre de la séquence, et le signaler à l'utilisateur.
+- **Date ANCRÉE par le carnet = prioritaire sur l'ordre déduit** : scanner le texte brut de `content.xml` pour les motifs de date (jour de semaine + mois, `AAAA-MM-JJ`, `JJ/MM/AAAA`) AVEC leur contexte (±150 caractères) — une date seule posée sur une carte ne suffit pas (bullet précédent), mais une date portée par un titre de section ou par une note explicite du carnet (« ajout de la date 17/05/2027 », « on va partir le 16 de Tokyo ») ANCRE la journée : recalculer les dates des journées concernées dans le JSON maître (et le dire à l'utilisateur) plutôt que de conserver un ordre déduit périmé. Croiser avec la DB de l'app (`SELECT id, date, nom FROM journees`) pour exposer les écarts maître/app/document. Les dates en toutes lettres sans contexte de journée (résidus de gabarit LibreOffice type « 9 février 2024 », « 30 novembre 2026 ») ne sont PAS des ancres — seules les dates JJ/MM/AAAA et les notes explicites du carnet ancrent. Scan rapide « quels ODT portent une date ? » : `scripts/scan_odt_dates.py <dossier> [filtre]` — liste par fichier les dates JJ/MM/AAAA (ancres possibles), les dates en toutes lettres (résidus de gabarit à écarter) et les marqueurs « Jour n ».
+
+## 3. Géocodage des lieux
+
+- Nominatim (voir `references/osm-nominatim.md`) : ~1 req/s (sleep 1,1 s entre requêtes),
+  User-Agent requis. Pour chaque lieu, requêter d'abord l'adresse complète, sinon le nom
+  romanisé + « Tokyo ».
+- En cas de miss (sanctuaires/stades), simplifier la requête (« Meiji Jingū, Tokyo », « Meiji Jingu Stadium, Shinjuku, Tokyo ») — les variantes romajisées/anglaises marchent mieux que les adresses japonaises complètes.
+- **Vérifier le `display_name` renvoyé avant d'accepter le point** : une requête peut retomber sur un POI voisin (ex. « Hamarikyu Gardens » → un immeuble de Ginza) ; en cas de discordance, relancer avec le nom en langue locale (ex. 浜離宮恩賜庭園) — le nom japonais local hit le vrai POI.
+- Géocodage EN LOT de toutes les étapes : suffixer ville+pays par journée (Tokyo/Osaka),
+  maintain une table de substitution pour les noms colloquiaux (« teamLab Planets (option) »
+  → « TeamLab Planets TOKYO », « Grande roue Don Quijote » → quartier), et ÉCARTER du lot ce
+  qui n'est pas un POI : repas, soirées libres, mouvements « A → B » (pas de GPS pertinent).
+  Deux passes suffisent (requête directe, puis variante/raccord au quartier) ; laisser null
+  plutôt qu'inventer une position.
+- **Avant de re-géocoder une journée lors d'une régénération : réutiliser les sources validées** — JSON d'import par journée déjà produit (étapes avec GPS + cover) et tables de géocodage (`geo*.json`) du scratch/projet ; ne re-géocoder que les lieux absents de ces sources. Re-géocoder un GPS déjà validé ré-expose aux misses Nominatim et peut casser des positions que l'utilisateur a validées.
+
+## 4. Schéma du JSON d'import (clés en snake_case !)
+
+```json
+{
+  "type": "mes-sejours",
+  "version": 1,
+  "sejour_cible": "<nom du séjour existant, ex. Japon>",
+  "sejour": {
+    "nom": "…", "date_debut": "…", "date_fin": "…", "pays": "…",
+    "journees": [{
+      "date": "YYYY-MM-DD",
+      "nom": "<titre du fichier>",
+      "couverture_b64": "<base64 NO_WRAP de l'image extraite de Pictures/>",
+      "etapes": [{
+        "heure": "07:00", "heure_fin": "09:00",
+        "lieu": "…", "description": "…",
+        "lat": 35.67, "lon": 139.70,
+        "ordre": 1.0
+      }]
+    }]
+  }
+}
+```
+
+- `sejour_cible` : l'import ajoute la journée au séjour du même nom au lieu d'en créer un.
+- **`journees` vit sous `sejour`** : l'importeur lit `sejour.journees` d'abord (la racine n'est qu'un repli toléré ; un fichier d'une journée doit donc mettre `journees` sous `sejour`). Le fichier MAÎTRE porte DEUX listes (racine + `sejour`) à garder identiques : avant un ajout, vérifier que leurs dates coïncident puis appendre le MÊME objet aux deux ; une copie racine périmée ne casse pas l'import mais fausse toute réplication offline du même format.
+- **Un log de succès ne prouve pas une écriture** : le log `SEJOURS/APP: import JSON : séjour id N` et le toast « Séjour importé » s'affichent MÊME quand la boucle des journées n'a rien trouvé à écrire (imbrication erronée) — l'import « réussit » sans rien changer. Ne jamais conclure à un import réussi sans relire la DB (étape 5.3) : nom + comptage d'étapes des journées cibles.
+- `couverture_b64` : l'import décode et écrit dans `filesDir/couvertures/`, et l'applique
+  MÊME quand la journée existe déjà (fusion `couverture ?: exist.couverture`) — sans ça,
+  ré-importer un JSON enrichi de covers ne change rien sur les journées existantes.
+- **Documents liés aux étapes** : entrée dans `sejour.documents` (`nom`, `type`, `notes`,
+  `lat`/`lon` du lieu, `fichier_nom`, `fichier_b64` compressée) + clé `"document": "<nom>"`
+  sur l'étape correspondante ; l'import résout le lien par nom et écrit le fichier dans
+  `filesDir/docs/<séjour>/`. L'export relit `fichier_b64` — le document survit au round-trip.
+- **Post-traitement hors app = copies indépendantes** : après `json.load`, `d["journees"]`
+  (racine) et `d["sejour"]["journees"]` sont deux listes DIFFÉRENTES ; enrichir l'une (GPS,
+  covers) sans réassigner `d["sejour"]["journees"] = d["journees"]` laisse l'import lire la
+  copie périmée — import « réussi », aucun changement en base, diagnostic impossible sans
+  relire la DB. Réassigner (ou ne modifier qu'une seule liste) avant de réécrire le fichier.
+- `ordre` = 1.0, 2.0… (position dans le voyage).
+
+## 5. Vérification
+
+1. `adb push` du JSON (chemin Windows scratch, pas `/tmp` MSYS) dans Téléchargements.
+2. Import via Menu principal → « Importer un séjour (JSON) » ; le picker français affiche
+   « Téléchargements », bouton « ENREGISTRER »/fichier.
+3. Vérifier en base via `run-as` (la journée est bien ajoutée au bon séjour, comptage des
+   étapes) et screenshot de la page journée (bannière couverture + liste).
+4. **Vérifier le chemin de fusion (état périmé du téléphone)** : un signalement « fichier absent
+   sur mon téléphone » vient presque toujours d'un import INITIAL fait avec une app ou un JSON
+   antérieurs (les b64 étaient ignorés) — pas d'un bug de la version courante. Pour le prouver :
+   simuler cet état sur l'émulateur avant la ré-import (vider la colonne cible : `UPDATE documents
+   SET fichier=NULL` + `rm` des fichiers dans `filesDir`, idem `couverture` pour les journées),
+   ré-importer le JSON maître, puis relire la DB — c'est le seul chemin que le téléphone a pu
+   emprunter, et le seul qui démontre que `fichier_b64`/`couverture_b64` se greffent sur un
+   enregistrement EXISTANT (update, pas insert). Si la fusion passe, la réponse utilisateur est
+   « mettre à jour l'app + ré-importer le JSON », pas un correctif de code.
+5. Supprimer la journée témoin de l'émulateur (DELETE via sqlite3 sur le pull run-as,
+   write-back par `run-as … cat >`). Les vraies données de l'utilisateur vivent sur son
+   téléphone, pas sur l'émulateur.
+
+## 6. Attacher l'ODT TEL QUEL (sans conversion ni JSON)
+
+Quand l'utilisateur demande « ajoute ce document odt avec les autres » (le joindre à la liste
+des documents du séjour, pas l'importer en étapes) : copier le fichier BRUT dans
+`filesDir/docs/<sejourId>/` (`adb push` vers `/data/local/tmp` puis `run-as … sh -c 'cp …'` —
+quoting et stdin dans `references/emulator-ui-testing.md`) + une ligne `documents`
+(nom = titre du fichier, type `AUTRE`, date = jour du programme, notes = résumé d'une ligne).
+Pas d'import JSON : elle s'ouvrira par une application externe un jour (comme les autres
+fichiers non-image). **L'image de couverture de la journée fait partie de la procédure
+d'import d'un ODT** : extraire l'image du plan depuis `Pictures/` (§1, regex alternée,
+candidat = image suivant le titre/paragraphe d'objectif) et l'appliquer à la journée —
+`couverture` en base pour l'émulateur (fichier copié sous `files/couvertures/`),
+`couverture_b64` dans le JSON maître — même quand l'ODT n'est joint que comme document
+et que la journée a été intégrée séparément. Vérifier dans l'onglet « Documents » du
+séjour (capture) ET sur la bannière de la journée, pas seulement en base.
+
+## 7. Le sous-dossier `documents/` du voyageur : pièces au niveau du SÉJOUR
+
+- En important un dossier de voyage (`Downloads/<Ville>/` avec ses ODT numérotés), vérifier
+  aussi le sous-dossier `documents/` : fichiers autonomes (PDF…) à attacher **au niveau du
+  séjour** (onglet Documents du séjour), PAS à parser en journées/étapes. Observé dans
+  `Tokyo/documents` (2026-12-30) : `Billet avion.pdf`, `Hotel Tokyo 07.05 au 16.05.pdf`.
+- Lire le PDF (extraction de texte : pdftotext/pypdf) AVANT de classer : le nom de fichier
+  ne suffit presque jamais (nom de l'hôtel, numéro de vol, horaires sont dedans).
+- Types (`DocumentType` : AVION ✈️, HOTEL 🏨, SPECTACLE 🎭, TRANSPORT 🚆, RESTAURANT 🍽️,
+  VISITE 🧭, AUTRE 📄) : billet d'avion → AVION (date/heure issues du PDF) ; réservation
+  d'hôtel → HOTEL avec `date`/`date_fin` (motif « 07.05 au 16.05 » = jour.mois, année =
+  celle du séjour) ; indécidable → AUTRE avec une note d'une ligne.
+- Position (lat/lon) : géocoder (Nominatim) UNIQUEMENT si le document donne un nom/adresse.
+  Un document HOTEL sans position est INERTE pour le lien hôtel↔journée et pour le marqueur
+  hôtel (la Db ne retient que les HOTEL avec lat/lon non nuls) mais reste visible dans la
+  liste ; le dire à l'utilisateur : c'est la Position du formulaire document qui active le lien.
+- **Découverte générique, jamais de documents en dur** (demande utilisateur 2026-12-30) : le
+  script/procedure LISTE le dossier `documents/` à chaque exécution, lit chaque fichier
+  trouvé et décide de son sort — aucune liste de fichiers ni de types codée en dur dans le
+  script ni dans le maître : le JSON maître ne porte que des documents DÉCOUVERTS dans le
+  dossier (ou créés par l'utilisateur dans l'app).
+- **Appariement avant création** : si le fichier découvert correspond à un document déjà
+  présent dans le séjour (nom du document, nom d'entité lu dans le fichier — ex. le nom de
+  l'hôtel dans le PDF de réservation vs le document hôtel positionné —, numéro de résa),
+  **greffer le fichier sur ce document** (`fichier_nom` + `fichier_b64`) au lieu de créer une
+  seconde entrée : un document du séjour ne doit pas exister deux fois, et une réservation
+  ne crée JAMAIS un second document de type HOTEL quand un document hôtel positionné existe —
+  elle devient sa pièce physique. Un document sans fichier physique ne doit rester que pour
+  un document créé à la main dans l'app et pour lequel aucun fichier du dossier ne correspond.
+- Si aucun document existant ne correspond : créer l'entrée (type/date déduits du contenu lu).
+- Route d'intégration qui atteint le téléphone de l'utilisateur : JSON maître
+  (`sejour.documents` : `nom`, `type`, `date`, `date_fin`, `notes`, `fichier_nom`,
+  `fichier_b64`) + `sejour_cible` (les documents appariés par nom sont mis à jour sur place).
+  Le push brut dans `filesDir/docs/<séjourId>/` + ligne `documents` (§6) ne sert qu'à la
+  vérification sur l'émulateur.
+- Vérification : capture de l'onglet « Documents » du séjour (fichier ouvertible) + relecture
+  DB (nom/type/dates), jamais le seul log d'import.
+
+## 8. Régénérer le fichier MAÎTRE (toutes les journées + documents)
+
+- Le maître vit à la racine du repo projet (`<app>-journees-<année>.json`, ex.
+  `japon-journees-2027.json`) : `indent=2`, UTF-8 non échappé, fins de ligne CRLF ;
+  SAUVEGARDER une copie horodatée dans le scratch avant toute réécriture.
+- Régénérer = PARTIR du maître existant et compléter, PAS reconstruire depuis les ODT :
+  réutiliser les journées déjà importées (GPS/covers validés), insérer les journées
+  manquantes depuis leur source validée (JSON par journée du scratch), appliquer les
+  dates ancrées (§2), ajouter les documents du dossier `documents/` (§7) avec
+  `fichier_b64` ; trier `journees` par date ; garder le miroir racine ↔ `sejour` (§4).
+- **Changer une date de journée dans le maître crée des orphelins côté appareil** : l'import
+  fusionne PAR DATE — les journées portant l'ancienne date survivent comme doublons. Après
+  l'import de vérification sur l'émulateur, supprimer par id les journées orphelines
+  (`DELETE FROM journees WHERE id IN (…)`) et relire la DB ; sur le téléphone de
+  l'utilisateur, le dire pour qu'il supprime les orphelins.
+- Vérification : inspection du fichier (journées racine vs sejour, dates, comptes d'étapes,
+  documents) + import sur l'émulateur + relecture DB (§5) ; le log d'import ne prouve rien.
