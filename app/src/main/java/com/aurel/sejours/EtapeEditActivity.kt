@@ -379,7 +379,10 @@ class EtapeEditActivity : AppCompatActivity() {
             }
         }
         // Les points du jour (étapes numérotées, départ, arrivée) pour que la
-        // carte montre où on en est et cadre correctement.
+        // carte montre où on en est et cadre correctement. L'étape en cours
+        // n'est PAS dessinée ici : son marqueur « goutte » au premier plan est
+        // dessiné par le picker depuis lat/lon, mais son numéro est consommé
+        // pour que la numérotation reste identique aux cards.
         val ja = JSONArray()
         var n = 0
         for (e in db.etapes(journeeId)) {
@@ -387,6 +390,7 @@ class EtapeEditActivity : AppCompatActivity() {
             val la = e.lat ?: continue
             val lo = e.lon ?: continue
             n++
+            if (e.id == etapeId) continue
             ja.put(JSONArray().put(la).put(lo).put(n.toString()))
         }
         db.journee(journeeId)?.let { j ->

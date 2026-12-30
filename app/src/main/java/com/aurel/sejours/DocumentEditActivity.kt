@@ -138,6 +138,18 @@ class DocumentEditActivity : AppCompatActivity() {
 
     private fun choisirPos() {
         val i = Intent(this, MapPickerActivity::class.java)
+        // Position actuelle du document : le picker la centre et la dessine
+        // avec le marqueur « goutte » au premier plan (même comportement que
+        // l'écran d'édition d'étape).
+        if (lat != null && lon != null) {
+            i.putExtra("lat", lat)
+            i.putExtra("lon", lon)
+        }
+        // Nom du document en cours : préremplit la recherche et sert de titre
+        // au marqueur (même clé « nom » que pour une étape).
+        binding.etNom.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            i.putExtra("nom", it)
+        }
         db.sejour(sejourId)?.let { s ->
             if (s.lat != null && s.lon != null) {
                 i.putExtra("clat", s.lat)

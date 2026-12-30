@@ -26,6 +26,11 @@ class MapPickerActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMapPickerBinding
     private var marqueur: Marker? = null
+    // Marqueur du point en cours d'édition (position reçue en extras lat/lon) :
+    // ajouté en dernier aux overlays, jamais retiré par [poser] qui ne gère que
+    // [marqueur]. osmdroid n'a pas de zIndex : c'est l'ordre d'ajout aux
+    // overlays qui décide du dessin, d'où l'ajout en fin de onCreate.
+    private var marqueurEdition: Marker? = null
     private var lat: Double? = null
     private var lon: Double? = null
     private var nomLieu: String? = null
@@ -111,6 +116,22 @@ class MapPickerActivity : AppCompatActivity() {
                 return false
             }
         }))
+
+        // Point en cours d'édition (extras lat/lon, passés par l'écran
+        // d'étape ou de document) : dessiné avec la même icône « goutte »
+        // que le détail d'étape et AJOUTÉ EN DERNIER pour passer au premier
+        // plan — osmdroid 6.1.20 n'a pas de zIndex, l'ordre d'ajout aux
+        // overlays décide du dessin (sinon il peut se retrouver sous un
+        // autre marqueur aux coordonnées identiques, ex. étapes au même lieu).
+        if (!lat0.isNaN() && !lon0.isNaN()) {
+            val m = Marker(binding.map)
+            m.position = GeoPoint(lat0, lon0)
+            m.setIcon(Icons.goutte(this))
+            m.setAnchor(0.5f, Icons.GOUTTE_ANCHOR_Y)
+            m.title = intent.getStringExtra("nom")?.takeIf { it.isNotBlank() }
+            binding.map.overlays.add(m)
+            marqueurEdition = m
+        }
 
         binding.btnConfirmer.setOnClickListener {
             val la = lat
