@@ -97,13 +97,15 @@ def etapes_odt(paras: list) -> list:
         if m:
             h1, m1, h2, m2, reste = m.groups()
             cur = {'heure': '%02d:%s – %02d:%s' % (int(h1), m1, int(h2), m2),
-                   'titre': norm(reste), 'desc': []}
+                   'titre': nettoie_adresse(norm(reste)), 'desc': []}
             out.append(cur)
         elif cur is not None:
             if JOUR_RE.match(p) or DATE_RE.search(p):
                 cur = None  # note de fin / gabarit : on coupe
             else:
-                cur['desc'].append(p)
+                c = nettoie_adresse(p)
+                if c:
+                    cur['desc'].append(c)
     for e in out:
         e['desc'] = '\n'.join(e['desc'])
     return out
@@ -111,6 +113,24 @@ def etapes_odt(paras: list) -> list:
 
 LIEU_MOUVEMENT_RE = re.compile(r'^\s*(?:≈|→|marche|trajet|train|métro|metro|bus)\b', re.IGNORECASE)
 GPS_INTERDIT_RE = re.compile(r'(?i)ne pas calculer les positions gps')
+# Adresse ODT (« adresse : <rue>, <ville> <code postal>[, pays] ») : segment à retirer
+# du titre et de la description (règle utilisateur 2026-12-31 : la description porte le
+# texte de l'étape, sauf l'adresse). Coupe du « adresse : » jusqu'au code postal (+ pays
+# facultatif, + point final collant) ; paragraphe entièrement adresse → paragraphe vide.
+ADRESSE_RE = re.compile(r'(?i)adresse\s*:\s*.*?\d{3,4}[- ]?\d{4}(?:\s*,\s*[A-Z][a-z]+)?\.?\s*')
+
+
+def nettoie_adresse(txt: str) -> str:
+    m = ADRESSE_RE.search(txt)
+    if m:
+        txt = txt[:m.start()] + txt[m.end():]
+        # résidus de la coupe : parenthèses vidées (« (, ) »), espaces doublés.
+        txt = re.sub(r'\(\s*,?\s*\)', '', txt)
+        txt = re.sub(r'\s{2,}', ' ', txt)
+        return txt
+    if re.match(r'(?i)\s*adresse\s*:', txt):
+        return ''
+    return txt
 
 
 def ligne_heure_simple(p: str):
@@ -154,10 +174,12 @@ def etapes_section(paras: list) -> list:
         hs = ligne_heure_simple(p)
         if hs:
             heure, fin, titre = hs
-            cur = {'heure': heure, 'heure_fin': fin, 'titre': titre, 'desc': []}
+            cur = {'heure': heure, 'heure_fin': fin, 'titre': nettoie_adresse(titre), 'desc': []}
             out.append(cur)
         elif cur is not None:
-            cur['desc'].append(p)
+            c = nettoie_adresse(p)
+            if c:
+                cur['desc'].append(c)
     for e in out:
         e['desc'] = '\n'.join(e['desc'])
     return out
@@ -378,6 +400,9 @@ def main():
                 ajoutees = []
                 for j in js:
                     if j.get('date') and j['date'] not in dates_master():
+                        for e in j.get('etapes', []):
+                            e['lieu'] = nettoie_adresse(e.get('lieu') or '')
+                            e['description'] = nettoie_adresse(e.get('description') or '')
                         root.append(copy.deepcopy(j))
                         ajoutees.append(j)
                         for e in j.get('etapes', []):
@@ -438,6 +463,9 @@ def main():
                         continue
                     anciennes = len(jour.get('etapes', []))
                     jour['etapes'] = copy.deepcopy(j.get('etapes', []))
+                    for e in jour['etapes']:
+                        e['lieu'] = nettoie_adresse(e.get('lieu') or '')
+                        e['description'] = nettoie_adresse(e.get('description') or '')
                     for e in jour['etapes']:
                         if e.get('lat') is not None and e.get('lieu'):
                             geo[e['lieu'].lower().strip()] = {'lat': e['lat'], 'lon': e['lon']}
