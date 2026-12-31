@@ -107,6 +107,10 @@ fichier en JSON importable par l'app.
 - `ordre` = 1.0, 2.0… (position dans le voyage).
 - **Clé du nom de journée = `nom`, jamais `titre`** : un sidecar écrit avec `titre` diverge du maître au merge (le maître et les sidecars existants portent `{date, nom, etapes}`) ; avant de livrer un sidecar (ou de le accepter d'un sous-agent), comparer `sorted(journée.keys())` à la clé journée du maître.
 
+## Description d'étape = texte ODT sauf l'adresse (règle utilisateur 2026-12-31)
+
+Le champ `description` d'une étape porte le texte de l'étape tel qu'écrit dans l'ODT (paragraphes suivants la ligne d'horaire), **sauf l'adresse** : segment « adresse : … » coupé de `adresse :` jusqu'au code postal (+ pays facultatif, + point collant), résidus de coupe (parenthèses vidées, espaces doublés) nettoyés (`nettoie_adresse`, regen_master) ; paragraphe entièrement adresse = paragraphe retiré. Applicable au parse ODT ET aux copies/écritures de sidecars. Les fragments d'adresse SANS marqueur « adresse : » (collés par d'anciennes générations) ne sont pas détectables : reparse de l'ODT si besoin.
+
 ## Couverture de journée (règle 2026-12-31)
 
 La plus grande image de l'ODT couvrant la journée (> 100 ko, Thumbnails exclus ; redim. 1600 px + JPEG q82) devient `couverture_b64` de la journée (regen_master §2ter) ; une couverture déjà présente est conservée ; journée dont l'ODT n'a pas d'image (ex. Kyoto, Avion) : pas de couverture. Les ODT Downloadés de Drive doivent être copiés dans le dossier ODT local scanné par le pipeline. Ancre de date : `JJ/MM/AAAA` OU « jour mois-lettres AAAA » (« Vendredi 7 mai 2027 »).
