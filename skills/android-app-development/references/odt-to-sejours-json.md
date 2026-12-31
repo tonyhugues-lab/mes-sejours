@@ -25,6 +25,19 @@ fichier en JSON importable par l'app.
 - **Piège nom de fichier** : les noms exportés LibreOffice/Word peuvent contenir des espaces
   insécables (U+00A0, ex. « … carte\xa0fini… »). Un chemin littéral en Python échoue en
   FileNotFoundError ; **globber par préfixe** (`glob(r'…\Tokyo\01*')`) au lieu du nom exact.
+- **ODT « tableau aplati »** (observé sur les itinéraires multi-jours détaillés) : le tableau
+  « Heure | Étape | Détails » est écrit avec UNE cellule par paragraphe — la regex mono-ligne
+  « HH:MM – HH:MM titre » n'y trouve RIEN ; prévoir un parseur qui parcourt les paragraphes et
+  fusionne les groupes de cellules (heure / titre / description), en fusionnant les titres
+  repliés sur deux paragraphes (« Fushimi Inari + TOUR » / « COMPLET DU MONT INARI »).
+- **Contrôles portés par le document lui-même** : un ODT peut porter des consignes de traitement
+  explicites (« Pour ce fichier ne pas calculer les positions GPS ») — scanner le texte brut
+  pour ces contraintes AVANT tout géocodage et les respecter (zéro Nominatim, clés lat/lon
+  omises au schéma master, le dire au rapport).
+- **Découpage multi-jours** : marqueurs « JOUR n » ; quand ils sont absents ou ne couvrent
+  qu'une partie du document (ODT de journées voyage : plusieurs dates, un seul marqueur),
+  découper par **lignes-date distinctes JJ/MM/AAAA** — une section par date, la date du jour
+  = sa ligne-date.
 
 ## 2. Structure typique du carnet
 
@@ -92,6 +105,10 @@ fichier en JSON importable par l'app.
   copie périmée — import « réussi », aucun changement en base, diagnostic impossible sans
   relire la DB. Réassigner (ou ne modifier qu'une seule liste) avant de réécrire le fichier.
 - `ordre` = 1.0, 2.0… (position dans le voyage).
+
+## Choix de la source : dossier local vs Google Drive
+
+Quand l'utilisateur demande une génération de JSON à partir des ODT : présenter une liste de sélection (clarify) — dossier local (défaut) ou Google Drive. Si Google Drive : ouvrir le dossier partagé au navigateur pour lister les fichiers, télécharger chaque ODT via `curl 'https://drive.google.com/uc?export=download&id=<ID>'` vers un dossier local de copie, puis lancer le pipeline (parseurs + regen_master.py + caches) sur les copies. **Partage restreint (écran de connexion Google) : s'arrêter et le signaler — jamais de saisie d'identifiants** ; demander à l'utilisateur de passer le partage en « toute personne ayant le lien » ou de fournir une copie locale.
 
 ## Vitesse d'exécution (import)
 
@@ -188,5 +205,20 @@ séjour (capture) ET sur la bannière de la journée, pas seulement en base.
   l'import de vérification sur l'émulateur, supprimer par id les journées orphelines
   (`DELETE FROM journees WHERE id IN (…)`) et relire la DB ; sur le téléphone de
   l'utilisateur, le dire pour qu'il supprime les orphelins.
+- **Sidecars validés COPIÉS, pas re-géocodés** : les JSON d'import par journée posés à la
+  racine du repo (`jour-*.json`, `*-journees-*.json`) dont la date est absente du maître sont
+  copiés TELS QUELS dans le maître (étapes + GPS validés) ; un sidecar dont la date existe
+  déjà dans le maître sans réécriture ODT plus récente est **ignoré et signalé**
+  (« sidecar ignoré ») — jamais d'écrasement silencieux d'une journée.
+- **Collision de date = l'ODT le plus récent (mtime) gagne** : l'ODT plus ancien sur la même
+  date est signalé « remplacée par un ODT plus récent ». Si l'utilisateur SUPPRIME ensuite le
+  fichier le plus récent (doublon déclaré), la source de vérité = le fichier subsistant :
+  réaligner dessus les sorties déjà produites (sidecars, étapes) et supprimer les sidecars
+  construits depuis la source supprimée.
+- **Idempotence mesurée** : sans ODT ni PDF modifié et caches en place, la régénération
+  complète (parse → appariement → miroir → rapport) tient en ~200 ms et ne produit AUCUNE
+  action (dry-run sans changement = rapport vide d'actions) ; dry-run d'abord, run réel
+  ensuite, rapport = vérification. Ce qui coûte vraiment du temps : ODT nouveau/modifié
+  (Nominatim 1 req/s), PDF modifié (miss du cache docs), réécriture d'une journée.
 - Vérification : inspection du fichier (journées racine vs sejour, dates, comptes d'étapes,
   documents) + import sur l'émulateur + relecture DB (§5) ; le log d'import ne prouve rien.
