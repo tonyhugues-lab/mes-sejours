@@ -105,10 +105,17 @@ fichier en JSON importable par l'app.
   copie périmée — import « réussi », aucun changement en base, diagnostic impossible sans
   relire la DB. Réassigner (ou ne modifier qu'une seule liste) avant de réécrire le fichier.
 - `ordre` = 1.0, 2.0… (position dans le voyage).
+- **Clé du nom de journée = `nom`, jamais `titre`** : un sidecar écrit avec `titre` diverge du maître au merge (le maître et les sidecars existants portent `{date, nom, etapes}`) ; avant de livrer un sidecar (ou de le accepter d'un sous-agent), comparer `sorted(journée.keys())` à la clé journée du maître.
+
+## Nom des journées (règle utilisateur 2026-12-31)
+
+Le `nom` d'une journée vient du **premier ODT qui la couvre** (ordre de découverte du dossier). Un ODT ultérieur sur la même date **ajoute des étapes sans toucher au nom** de la journée ; ne jamais proposer de renommage à l'utilisateur.
 
 ## Choix de la source : dossier local vs Google Drive
 
 Quand l'utilisateur demande une génération de JSON à partir des ODT : présenter une liste de sélection (clarify) — dossier local (défaut) ou Google Drive. Si Google Drive : dossier partagé « Japon » id `1Y7RwEJAJyRKW0kHQVMiTu2cMIYXnFuN1` (public vérifié le 2026-12-31 ; si l'écran de connexion Google apparaît, le partage est redevenu restreint → s'arrêter et le signaler). Lister les fichiers au navigateur (lignes avec attribut `data-id`), télécharger chaque ODT via `curl 'https://drive.google.com/uc?export=download&id=<ID>'` (téléchargement anonyme vérifié) vers un dossier local de copie, puis lancer le pipeline (parseurs + regen_master.py + caches) sur les copies. Le dossier contient aussi un sous-dossier `documents/` (PDF à greffer selon §7). **Partage restreint (écran de connexion Google) : s'arrêter et le signaler — jamais de saisie d'identifiants** ; demander à l'utilisateur de passer le partage en « toute personne ayant le lien » ou de fournir une copie locale.
+Envoi depuis un lien anonyme IMPOSSIBLE : l'UI Drive en navigation anonyme n'expose aucun contrôle d'envoi (pas d'`input[type=file]`, pas de bouton « Nouveau ») — un partage public ne donne que la lecture/téléchargement anonymes ; téléverser exige une session Google connectée (navigateur local avec accord utilisateur, ou envoi manuel par l'utilisateur), jamais une promesse d'upload depuis le lien public.
+Repérer un fichier que l'utilisateur vient d'ajouter : relister le dossier et differ les `data-id` contre la liste précédente ; ignorer les entrées vides/sans titre (Google Docs « Document sans titre ») sauf confirmation de l'utilisateur.
 
 ## Vitesse d'exécution (import)
 
@@ -209,7 +216,13 @@ séjour (capture) ET sur la bannière de la journée, pas seulement en base.
   racine du repo (`jour-*.json`, `*-journees-*.json`) dont la date est absente du maître sont
   copiés TELS QUELS dans le maître (étapes + GPS validés) ; un sidecar dont la date existe
   déjà dans le maître sans réécriture ODT plus récente est **ignoré et signalé**
-  (« sidecar ignoré ») — jamais d'écrasement silencieux d'une journée.
+ (« sidecar ignoré ») — jamais d'écrasement silencieux d'une journée.
+- **Collision de date à contenu COMPLÉMENTAIRE → merge, pas remplacement** : si la date du
+  sidecar existe déjà dans le maître mais que le contenu complète la journée (ex. étapes du
+  soir ajoutées à une journée d'arrivée), présenter les options (remplacer / fusionner /
+  renuméroter) ; si fusion : appendre les étapes du sidecar à la journée du maître, re-trier
+  par `heure`, garder le `nom` du maître sauf demande explicite, miroir + backup horodaté
+  avant écriture.
 - **Collision de date = l'ODT le plus récent (mtime) gagne** : l'ODT plus ancien sur la même
   date est signalé « remplacée par un ODT plus récent ». Si l'utilisateur SUPPRIME ensuite le
   fichier le plus récent (doublon déclaré), la source de vérité = le fichier subsistant :
