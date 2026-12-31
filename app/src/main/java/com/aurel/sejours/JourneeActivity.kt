@@ -25,6 +25,7 @@ import com.aurel.sejours.util.DistancesPied
 import com.aurel.sejours.util.decoderEchantillonne
 import com.aurel.sejours.util.encodeTrame
 import com.aurel.sejours.util.estVolDOiseau
+import com.aurel.sejours.util.GeoLinks
 import com.aurel.sejours.util.idxPrecedentSegment
 import com.aurel.sejours.util.libelleDistanceOiseau
 import com.aurel.sejours.util.libelleDistanceBrute
@@ -443,6 +444,28 @@ class JourneeActivity : AppCompatActivity() {
             }
             b.tvLieu.text = if (numEtape != null) "$numEtape. ${e.lieu}" else e.lieu
             b.tvLieu.visibility = if (e.lieu.isNullOrEmpty()) View.GONE else View.VISIBLE
+            // Bouton « Google Maps » : ouvre la carte au point de l'étape.
+            // Masqué quand l'étape n'a pas de position connue.
+            if (e.lat != null && e.lon != null) {
+                val latE = e.lat
+                val lonE = e.lon
+                b.btnMaps.visibility = View.VISIBLE
+                b.btnMaps.setOnClickListener {
+                    try {
+                        startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse(GeoLinks.lienGoogleMaps(latE, lonE))
+                            )
+                        )
+                    } catch (ex: Exception) {
+                        DebugLog.e("APP", "ouverture Google Maps impossible", ex)
+                        toast("Impossible d'ouvrir Google Maps")
+                    }
+                }
+            } else {
+                b.btnMaps.visibility = View.GONE
+            }
             b.tvDescription.text = e.description
             b.tvDescription.visibility = if (e.description.isEmpty()) View.GONE else View.VISIBLE
             // Distance à pied depuis la précédente étape (masquée si la
