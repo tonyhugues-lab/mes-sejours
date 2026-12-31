@@ -39,11 +39,13 @@ Format de sortie : DEUX listes identiques (journees racine + sejour.journees),
 indent=2, UTF-8 non échappé, CRLF. Backup horodaté dans le scratch avant écriture (sauf
 --dry-run). Aucun commit, aucune release : cet script ne fait que produire le master.
 """
-import argparse, base64, copy, datetime, glob, hashlib, html, json, os, re, shutil, subprocess, sys, time, zipfile
+import argparse, base64, copy, datetime, glob, hashlib, html, json, os, re, shutil, subprocess, sys, time, unicodedata, zipfile
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 DATE_RE = re.compile(r'(\d{1,2})/(\d{1,2})/(\d{4})')
+DATE_MOIS_RE = re.compile(r'(?i)(\d{1,2})\s*(janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[ûu]t|septembre|octobre|novembre|d[ée]cembre)\s*(\d{4})')
+_MOIS = {m: i + 1 for i, m in enumerate(['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'])}
 HEURE_RE = re.compile(r'^\s*(\d{1,2})[h:]\s*(\d{2})\s*[-–—]\s*(\d{1,2})[h:]\s*(\d{2})\s*(.*)$')
 JOUR_RE = re.compile(r'(?i)^\s*jour\s*(\d+)\b')
 
@@ -62,12 +64,19 @@ def odt_texte(path: str) -> list:
 
 
 def ancre_date(paras: list) -> str:
-    """§2 : date JJ/MM/AAAA présente dans l'ODT = ancre (année conservée telle quelle ;
-    une année incohérente avec le séjour est normalisée par l'appelant via master)."""
+    """§2 : date JJ/MM/AAAA ou « jour mois-lettres AAAA » présente dans l'ODT = ancre
+    (année conservée telle quelle ; une année incohérente avec le séjour est normalisée
+    par l'appelant via master)."""
     for p in paras[:6]:  # titre / premières lignes
         m = DATE_RE.search(p)
         if m:
             return '%s-%02d-%02d' % (m.group(3), int(m.group(2)), int(m.group(1)))
+        m = DATE_MOIS_RE.search(p)
+        if m:
+            mois = ''.join(c for c in unicodedata.normalize('NFD', m.group(2).lower())
+                           if not unicodedata.combining(c))
+            if mois in _MOIS:
+                return '%s-%02d-%02d' % (m.group(3), _MOIS[mois], int(m.group(1)))
     return ''
 
 
@@ -184,6 +193,33 @@ def pdftext(path: str) -> str:
         return r.stdout.decode('utf-8', 'replace')
     except Exception:
         return ''
+
+
+def image_couverture_b64(chemin_odt):
+    """Plus grande image de l'ODT (> 100 ko, Thumbnails exclus) en base64.
+    Redimensionnée à 1600 px max côté + JPEG q82 si PIL disponible, sinon octets bruts."""
+    import zipfile, base64, io
+    try:
+        z = zipfile.ZipFile(chemin_odt)
+        imgs = [(n, z.getinfo(n).file_size) for n in z.namelist()
+                if n.lower().endswith(('.png', '.jpg', '.jpeg'))
+                and 'thumbnail' not in n.lower()]
+        imgs.sort(key=lambda x: -x[1])
+        if not imgs or imgs[0][1] <= 100_000:
+            return None
+        data = z.read(imgs[0][0])
+    except Exception:
+        return None
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(data)).convert('RGB')
+        im.thumbnail((1600, 1600))
+        buf = io.BytesIO()
+        im.save(buf, 'JPEG', quality=82)
+        data = buf.getvalue()
+    except Exception:
+        pass
+    return base64.b64encode(data).decode('ascii')
 
 
 def main():
@@ -417,6 +453,24 @@ def main():
         # (c) tri par date
         root.sort(key=lambda j: j.get('date') or '')
         rap['journées'].append({'action': 'master trié par date', 'n_journees': len(root)})
+
+    # 2ter. Couvertures : l'image du ODT couvrant la journée (le plus récent muni d'une
+    # image > 100 ko) devient sa couverture_b64 ; une couverture déjà présente est
+    # conservée. Journée sans ODT imageable : pas de couverture.
+    for j in root:
+        if j.get('couverture_b64'):
+            continue
+        d = j.get('date')
+        for o in parse:  # parse est trié du plus récent au plus ancien
+            if o['date'] != d:
+                continue
+            b64 = image_couverture_b64(os.path.join(a.odt_dir, o['fichier']))
+            if b64:
+                j['couverture_b64'] = b64
+                rap['journées'].append({'titre': j.get('nom') or d,
+                                        'action': 'couverture = image ODT %s' % o['fichier'],
+                                        'date': d})
+                break
 
     # 3. Documents : hash SHA-256 ; fichier inchangé + document apparie présent en master
     #    → réutilisation du fichier_b64 existant sans relecture (cache docs.json).
