@@ -1,0 +1,101 @@
+{
+  "type": "mes-sejours",
+  "version": 1,
+  "sejour_cible": "Japon",
+  "sejour": {
+    "nom": "Japon",
+    "pays": "Japon",
+    "journees": [
+      {
+        "date": "2027-05-06",
+        "nom": "Départ de Genève",
+        "etapes": [
+          {
+            "heure": "10:45",
+            "lieu": "Aéroport de Genève",
+            "description": "Départ de Genève vers le Japon."
+          }
+        ]
+      },
+      {
+        "date": "2027-05-07",
+        "nom": "Arrivée à Narita",
+        "etapes": [
+          {
+            "heure": "12:45",
+            "lieu": "Aéroport de Narita",
+            "description": "Arrivée au Japon (Narita)."
+          }
+        ]
+      },
+      {
+        "date": "2027-05-30",
+        "nom": "Départ de Narita",
+        "etapes": [
+          {
+            "heure": "18:00",
+            "lieu": "Aéroport de Narita",
+            "description": "Départ du Japon vers Genève."
+          }
+        ]
+      },
+      {
+        "date": "2027-05-31",
+        "nom": "Arrivée à Genève",
+        "etapes": [
+          {
+            "heure": "07:10",
+            "lieu": "Aéroport de Genève",
+            "description": "Arrivée à Genève, fin du séjour."
+          }
+        ]
+      }
+    ]
+  },
+  "journees": [
+    {
+      "date": "2027-05-06",
+      "nom": "Départ de Genève",
+      "etapes": [
+        {
+          "heure": "10:45",
+          "lieu": "Aéroport de Genève",
+          "description": "Départ de Genève vers le Japon."
+        }
+      ]
+    },
+    {
+      "date": "2027-05-07",
+      "nom": "Arrivée à Narita",
+      "etapes": [
+        {
+          "heure": "12:45",
+          "lieu": "Aéroport de Narita",
+          "description": "Arrivée au Japon (Narita)."
+        }
+      ]
+    },
+    {
+      "date": "2027-05-30",
+      "nom": "Départ de Narita",
+      "etapes": [
+        {
+          "heure": "18:00",
+          "lieu": "Aéroport de Narita",
+          "description": "Départ du Japon vers Genève."
+        }
+      ]
+    },
+    {
+      "date": "2027-05-31",
+      "nom": "Arrivée à Genève",
+      "etapes": [
+        {
+          "heure": "07:10",
+          "lieu": "Aéroport de Genève",
+          "description": "Arrivée à Genève, fin du séjour."
+        }
+      ]
+    }
+  ]
+}
