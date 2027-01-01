@@ -19,6 +19,20 @@ concurrence `Thread`/`runOnUiThread` → coroutines, singletons, dédup de helpe
   Attention : un `adb reboot` du guest ne répare pas un canal tactile dégradé
   (trames noires, taps perdus) — seul le cold-restart côté hôte soigne ; un enfant
   qui reboot le guest en boucle diagnostique mal : lui steerer vers le protocole.
+- **Brief anti-archéologie** : nommer dans le brief les signatures d'API déjà connues
+  (classes, méthodes, package) et borner la vérification exploratoire (« vérifie au plus
+  3 commandes ciblées ; sinon garde l'API standard et note-le ») — un enfant livré à lui
+ -même a passé ~15 min à extraire un AAR et faire du `javap` sur six classes osmdroid pour
+  confirmer des signatures qu'on pouvait lui donner ; cette archéologie est du temps pur.
+- **Analyser le temps réel d'un sous-agent** (« ça prend trop de temps, où a-t-on perdu ? ») :
+  parser le transcript live horodaté (`…\hermes\cache\delegation\live\<deleg>\task-0.log`,
+  lignes `HH:MM:SS kind | …`) : les GAPS entre actions successives = latence de raisonnement
+  du modèle ; les deltas tool→result = temps d'outil ; compter les results en erreur comme
+  temps perdu. Sur cette machine les enfants tournent sur le LLM local : le mur du temps est
+  dominé par la latence de think (blocs de 46 à 100 s par tour), les outils coûtant ≤ 3 s —
+  donc réduire le NOMBRE DE TOURS de raisin (briefs larges et préventifs : contraintes + API +
+  pièges connus d'un coup), jamais ajouter d'outils ; une panne infrastructure transiente qui
+  tue un enfant (voir plus haut) ajoute son temps de survie : en comptabiliser la durée.
 - Suivre un enfant sans bloquer : `delegate_task(action='list')` (ids/statut) et le
   tail du transcript live (`…\hermes\cache\delegation\live\<deleg>\task-0.log`) pour
   répondre aux « il est où ? » ; ne pas lancer gradlew en parallèle d'un build enfant

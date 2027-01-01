@@ -6,7 +6,7 @@ Table de décision — quelle URL employer selon ce qu'on veut montrer :
 |---|---|---|
 | Carte simple centrée (AUCUN épingle) | `https://www.google.com/maps?q=<lat>,<lon>` (forme CLASSIQUE) | vue carte seule centrée sur le point — interprétée par toutes les versions de Maps |
 | Carte simple (forme récente, zoom imposé) | `https://www.google.com/maps/@?api=1&map_action=map&center=<lat>,<lon>&zoom=<z>` | centre + zoom imposés — MAIS non interprétée par les vieilles versions de Maps (signalée « ne fonctionne pas » sur le téléphone de l'utilisateur) |
-| Un seul lieu (épingle + fiche) | `https://www.google.com/maps/search/?api=1&query=<lat>,<lon>` (ou texte) | recherche centrée sur le point |
+| Un seul lieu (épingle + fiche) | `https://www.google.com/maps/search/?api=1&query=<lat>,<lon>` (ou texte) | recherche centrée sur le point — forme des LIENS PAR ÉTAPE de l'app (bouton Maps sur chaque card d'étape) : coordonnée formatée `Locale.US` 6 décimales, virgule entre lat et lon ; vérifié émulateur API 34 (l'app Maps s'ouvre sur le point) |
 | Plusieurs points | `https://www.google.com/maps/dir/<lat>,<lon>/<lat>,<lon>/…` | mode « trajet » : points A/B/C + tracé + panneau itinéraire |
 | Liste de lieux partageable | `…/@?api=1&map_action=shortlist&place_ids=…` | exige des Place IDs Google (Places API) — inutilisable pour des coordonnées arbitraires |
 | Navigation lancée | `google.navigation:q=<lat>,<lon>` | app Maps uniquement |

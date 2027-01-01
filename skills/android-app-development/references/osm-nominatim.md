@@ -7,6 +7,7 @@ Free geocoding (POI, addresses) without API key; used for the place-search box i
 GET `https://nominatim.openstreetmap.org/search?format=json&limit=6&accept-language=fr&q=<urlencoded>`
 
 - Set a custom `User-Agent` header (e.g. `MesSejoursApp/1.0 (application personnelle)`) — Nominatim policy requires an identifiable client; default JVM/Android UAs get throttled or blocked.
+- **User-Agent strictement ASCII** : tout caractère non-ASCII dans l'en-tête UA (tiret cadratin « — », accents) fait échouer la requête en encodage latin-1 des en-têtes — et fait échouer TOUTES les requêtes du script silencieusement (première passe de géocodage import : 0 résultat sur toutes les requêtes jusqu'à UA réécrit en ASCII).
 - `accept-language=fr` returns French labels.
 - Toujours demander `&addressdetails=1&namedetails=1` en plus de `accept-language=fr` : `namedetails` porte `name:fr` / `name:en` / `name:ja-Latn` (noms localisés ou romanisés) et `address` revient localisé en français.
 - Ligne principale = le meilleur nom RÉEL : `name:fr` > `name:en` > `name:ja-Latn` > `name` — jamais `display_name` en ligne principale : c'est la chaîne d'adresse complète, donc une sous-ligne construite depuis l'adresse le répète mot pour mot (doublon observé sur des points japonais sans nom).

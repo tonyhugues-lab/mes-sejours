@@ -30,6 +30,16 @@ fichier en JSON importable par l'app.
   « HH:MM – HH:MM titre » n'y trouve RIEN ; prévoir un parseur qui parcourt les paragraphes et
   fusionne les groupes de cellules (heure / titre / description), en fusionnant les titres
   repliés sur deux paragraphes (« Fushimi Inari + TOUR » / « COMPLET DU MONT INARI »).
+- **ODT fragmenté (titres sur plusieurs paragraphes, horaires espacés)** : certains ODT
+  (observé : journée Akihabara/Ryōgoku) répartisent le TITRE d'une étape sur des paragraphes
+  consécutifs (« Départ » / « de l'appartement ») et portent des horaires avec espaces
+  (« 08 h 20 – 09 h 30 », « 14 h », « 08 h 00 ») et des artefacts de liste (« |– »). Parseur :
+  une ligne d'horaire = paragraphe matchant un motif « N h NN » (espaces tolérés) ; regrouper
+  les paragraphes suivants du titre jusqu'au premier paragraphe « adresse : », à la description
+  ou à la ligne d'horaire suivante ; ignorer les artefacts. Un ODT peut contredire son propre
+  titre (préambule « samedi 15 mai 2027 » vs fichier « Lundi 10 mai 2027 ») : la date du
+  titre/fichier est retenue, la contradiction est signalée dans le rapport — jamais tranchée en silence.
+- **Piège `<text:line-break/>` (observé sur « 03 - YANAKA fini avec carte.odt »)** : un même `<text:p>` peut porter titre + adresse + texte de description séparés par des `<text:line-break/>` ; une extraction qui strippe les tags sans les convertir les fusionne (« … MIKADO PANAdresse : … JaponLe Grand Cèdre … »). Convertir `<text:line-break/>` en séparateur de paragraphe AVANT le strip des tags ; les collages SANS line-break (« des pieds.On y vient ») sont dans la source — les garder fidèles. Sections d'un ODT de journée : lignes d'horaire tolérantes (« 10h — TITRE » sans minutes, « 11h00 environ — ») ET titres sans horaire (« YUYAKE DANDAN — … », « ET TEAMLAB PLANETS ? ») ; arrêter au premier bloc post-journée (CHECK-LIST / Adresses récapitulatives / Modifications / Problèmes). Adresse Google-Maps collée au texte (« Adresse : Japon, 〒110-0002 Tokyo, … 1号栋Deux options… ») : ADRESSE_RE seule laisse la queue — couper jusqu'au dernier idéogramme. Réécriture des descriptions du maître depuis un ODT : aligner les sections ODT ↔ étapes maître par similarité de tokens (ratio ≥ 0.3 + description non vide) comme garde-fou avant écriture ; backup horodaté, miroir racine↔sejour réassigné, relecture du fichier après écriture.
 - **Contrôles portés par le document lui-même** : un ODT peut porter des consignes de traitement
   explicites (« Pour ce fichier ne pas calculer les positions GPS ») — scanner le texte brut
   pour ces contraintes AVANT tout géocodage et les respecter (zéro Nominatim, clés lat/lon
@@ -123,7 +133,7 @@ Le `nom` d'une journée vient du **premier ODT qui la couvre** (ordre de découv
 
 Quand l'utilisateur demande une génération de JSON à partir des ODT : présenter une liste de sélection (clarify) — dossier local (défaut) ou Google Drive. Si Google Drive : dossier partagé « Japon » id `1Y7RwEJAJyRKW0kHQVMiTu2cMIYXnFuN1` (public vérifié le 2026-12-31 ; si l'écran de connexion Google apparaît, le partage est redevenu restreint → s'arrêter et le signaler). Lister les fichiers au navigateur (lignes avec attribut `data-id`), télécharger chaque ODT via `curl 'https://drive.google.com/uc?export=download&id=<ID>'` (téléchargement anonyme vérifié) vers un dossier local de copie, puis lancer le pipeline (parseurs + regen_master.py + caches) sur les copies. Le dossier contient aussi un sous-dossier `documents/` (PDF à greffer selon §7). **Partage restreint (écran de connexion Google) : s'arrêter et le signaler — jamais de saisie d'identifiants** ; demander à l'utilisateur de passer le partage en « toute personne ayant le lien » ou de fournir une copie locale.
 Envoi depuis un lien anonyme IMPOSSIBLE : l'UI Drive en navigation anonyme n'expose aucun contrôle d'envoi (pas d'`input[type=file]`, pas de bouton « Nouveau ») — un partage public ne donne que la lecture/téléchargement anonymes ; téléverser exige une session Google connectée (navigateur local avec accord utilisateur, ou envoi manuel par l'utilisateur), jamais une promesse d'upload depuis le lien public.
-Repérer un fichier que l'utilisateur vient d'ajouter : relister le dossier et differ les `data-id` contre la liste précédente ; ignorer les entrées vides/sans titre (Google Docs « Document sans titre ») sauf confirmation de l'utilisateur.
+Repérer un fichier que l'utilisateur vient d'ajouter : relister le dossier et differ les `data-id` contre la liste précédente. **Seuls les fichiers .odt sont des fichiers de journée (règle utilisateur explicite)** : un Google Doc (« Document sans titre »…) n'est JAMAIS une journée, mais peut porter consignes et corrections — l'exporter en texte (`https://docs.google.com/document/d/<id>/export?format=txt`), signaler son contenu à l'utilisateur, et ne rien appliquer sans validation explicite (des corrections lues dans un document annexe ont déjà déclenché un « Stop »).
 
 ## Vitesse d'exécution (import)
 
