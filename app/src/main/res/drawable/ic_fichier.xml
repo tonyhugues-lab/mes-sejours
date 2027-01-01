@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fichier Material « insert_drive_file » : icône des puces document
+     nommées de la carte étape (maquettes C1-C6). Teintée teal directement
+     (petite icône 11 dp, pas de tint à l'usage comme les cercles P8). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00796B"
+        android:pathData="M14,2H6c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V8l-6,-6zM17,21H7v-2h10v2zM17,17H7v-2h10v2zM14,12V3.5L18.5,9H14z"/>
+</vector>

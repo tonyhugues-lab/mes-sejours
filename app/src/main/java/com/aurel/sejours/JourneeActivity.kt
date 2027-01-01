@@ -1,16 +1,23 @@
 package com.aurel.sejours
 
 import android.content.Intent
+import android.graphics.Outline
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.aurel.sejours.data.Db
@@ -19,10 +26,13 @@ import com.aurel.sejours.data.Journee
 import com.aurel.sejours.databinding.ActivityJourneeBinding
 import com.aurel.sejours.databinding.ItemEtapeBinding
 import com.aurel.sejours.databinding.ItemEtapeTrajetBinding
+import com.aurel.sejours.util.CarteEtapeUi
 import com.aurel.sejours.util.Dates
 import com.aurel.sejours.util.DistancesPied
 import com.aurel.sejours.util.PhotosJourUi
+import com.aurel.sejours.util.PlacementMeta
 import com.aurel.sejours.util.decoderEchantillonne
+import com.aurel.sejours.util.decoderVignette
 import com.aurel.sejours.util.encodeTrame
 import com.aurel.sejours.util.estVolDOiseau
 import com.aurel.sejours.util.GeoLinks
@@ -33,6 +43,9 @@ import com.aurel.sejours.util.haversineKm
 import com.aurel.sejours.util.marcheImpossible
 import com.aurel.sejours.util.segmentsTrameMemorisee
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.graphics.Color
@@ -540,34 +553,23 @@ class JourneeActivity : AppCompatActivity() {
                 if (idxPrev == null) 0 else (8 * resources.displayMetrics.density).toInt()
             val trajet = estTrajet(e)
             b.card.setCardBackgroundColor(if (trajet) couleurTrajet else couleurNormale)
-            val aDoc = e.documentId != null && e.documentNom != null
-            b.btnDoc.visibility = if (aDoc) View.VISIBLE else View.GONE
-            b.btnDoc.text = "📄 ${e.documentNom}"
-            b.btnDoc.setOnClickListener { anchor ->
-                androidx.appcompat.widget.PopupMenu(this@JourneeActivity, anchor).apply {
-                    menu.add(0, 1, 0, "Voir")
-                    menu.add(0, 2, 1, "Modifier")
-                    setOnMenuItemClickListener { item ->
-                        when (item.itemId) {
-                            1 -> voirDocument(e.documentId!!)
-                            2 -> {
-                                val i = Intent(
-                                    this@JourneeActivity, DocumentEditActivity::class.java
-                                )
-                                i.putExtra(DocumentEditActivity.EXTRA_DOC_ID, e.documentId)
-                                i.putExtra(DocumentEditActivity.EXTRA_SEJOUR_ID, sejourId)
-                                startActivity(i)
-                            }
-                        }
-                        true
-                    }
-                    show()
-                }
+            // --- Documents : puces NOMMÉES (maquettes C1-C6) ---
+            // Le modèle ne porte qu'UN SEUL document par étape (0 ou 1), mais
+            // la règle de place et les puces restent génériques (une puce par
+            // nom, dans l'ordre) : la liste suit un futur modèle multi-docs.
+            val docId = e.documentId
+            val docNom = e.documentNom
+            val pucesDoc = ArrayList<View>()
+            val nomsDocs = ArrayList<String>()
+            if (docId != null && docNom != null) {
+                nomsDocs.add(docNom)
+                pucesDoc.add(construirePuceDoc(docNom) { anchor -> menuDocument(anchor, docId) })
             }
+            // --- Pile photos « maquette P5 » : miniatures + cercle « +N » ---
             // Nombre de photos de la galerie correspondant à l'étape (jour + GPS).
             val photos = Galerie.photosEtape(photosJour, e.lat, e.lon)
-            b.btnPhotos.visibility = if (photos.isEmpty()) View.GONE else View.VISIBLE
-            b.btnPhotos.text = "📷 ${photos.size} " + if (photos.size > 1) "photos" else "photo"
+            construirePilePhotos(b.btnPhotos, photos)
+            // Clic sur la pile : comportement actuel inchangé (galerie étape).
             b.btnPhotos.setOnClickListener {
                 val i = Intent(this@JourneeActivity, PhotosEtapeActivity::class.java)
                 i.putExtra(PhotosEtapeActivity.EXTRA_ETAPE_ID, e.id)
@@ -602,7 +604,223 @@ class JourneeActivity : AppCompatActivity() {
             if (!lien.isNullOrBlank()) {
                 b.btnLien.setOnClickListener { ouvrirLien(lien) }
             }
+            // --- Règle de place méta / ligne 2 (règle pure util.CarteEtapeUi,
+            // maquettes C1-C6) : la distance et la pile photos restent en
+            // méta ; les puces document et le lien basculent sous la barre
+            // d'action si la ligne déborde. Largeur par défaut écran-48 dp tant
+            // que la carte n'est pas mesurée, puis re-mesure en post{} (pas de
+            // flicker : ligne2 GONE par défaut).
+            val longueurDist = b.tvDistance.text?.length ?: 0
+            val longueursNomsDocs = nomsDocs.map { it.length }
+            val aLien = !lien.isNullOrBlank()
+            val densite = resources.displayMetrics.density
+            val largeurDefautDp = resources.displayMetrics.widthPixels / densite - 48f
+            val placement = CarteEtapeUi.ouBasculerDocs(
+                largeurDefautDp, longueurDist, photos.size, longueursNomsDocs, aLien
+            )
+            placerDocsEtLien(b, pucesDoc, placement == PlacementMeta.LIGNE2)
+            b.root.post {
+                // La vue peut avoir été recyclée pour une autre position : ne
+                // repositionner que si c'est toujours la même étape.
+                if (position < etapes.size && etapes[position].id == e.id && b.meta.width > 0) {
+                    val reel = CarteEtapeUi.ouBasculerDocs(
+                        b.meta.width / densite, longueurDist, photos.size,
+                        longueursNomsDocs, aLien
+                    )
+                    if (reel != placement) {
+                        placerDocsEtLien(b, pucesDoc, reel == PlacementMeta.LIGNE2)
+                    }
+                }
+            }
         }
+    }
+
+    // ------------------------------------------------- carte étape P5 / C1-C6
+
+    /**
+     * Puce document NOMMÉE (maquettes C1-C6) : fond bg_tag_doc arrondi,
+     * icône fichier teal 11 dp + nom 10,5 sp teal (une seule ligne, ellipsis
+     * END, largeur max 150 dp — au-delà le nom est tronqué). Le clic ouvre
+     * le même menu Voir/Modifier que l'ancienne puce « 📄 ».
+     */
+    private fun construirePuceDoc(nom: String, onClic: (View) -> Unit): View {
+        val d = resources.displayMetrics.density
+        val puce = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.bg_tag_doc)
+            setPadding((9 * d).toInt(), (3 * d).toInt(), (9 * d).toInt(), (3 * d).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            isClickable = true
+            setOnClickListener { onClic(this) }
+        }
+        val icone = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams((11 * d).toInt(), (11 * d).toInt())
+            setImageResource(R.drawable.ic_fichier)
+        }
+        val texte = TextView(this).apply {
+            text = nom
+            setTextColor(ContextCompat.getColor(this@JourneeActivity, R.color.teal_700))
+            textSize = 10.5f
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = (150 * d).toInt()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = (4 * d).toInt() }
+        }
+        puce.addView(icone)
+        puce.addView(texte)
+        return puce
+    }
+
+    /**
+     * Menu contextuel d'un document de l'étape : Voir / Modifier — même
+     * comportement que l'ancienne puce « 📄 » btnDoc.
+     */
+    private fun menuDocument(anchor: View, docId: Long) {
+        androidx.appcompat.widget.PopupMenu(this, anchor).apply {
+            menu.add(0, 1, 0, "Voir")
+            menu.add(0, 2, 1, "Modifier")
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> voirDocument(docId)
+                    2 -> {
+                        val i = Intent(this@JourneeActivity, DocumentEditActivity::class.java)
+                        i.putExtra(DocumentEditActivity.EXTRA_DOC_ID, docId)
+                        i.putExtra(DocumentEditActivity.EXTRA_SEJOUR_ID, sejourId)
+                        startActivity(i)
+                    }
+                }
+                true
+            }
+            show()
+        }
+    }
+
+    /**
+     * Pile photos « maquette P5 » : jusqu'à 3 miniatures carrées de 22 dp
+     * (coins arrondis 6 dp, CENTER_CROP) chevauchées de 8 dp — les 3
+     * premières photos de l'étape — puis, si l'étape a plus de photos, un
+     * cercle teal de 22 dp « +N » (N = photos au-delà de 3, chevauchement
+     * de 6 dp). Pile GONE si l'étape n'a pas de photo ; le clic (posé par
+     * l'appelant sur le conteneur) ouvre la galerie de l'étape.
+     */
+    private fun construirePilePhotos(conteneur: LinearLayout, photos: List<PhotoGalerie>) {
+        conteneur.removeAllViews()
+        if (photos.isEmpty()) {
+            conteneur.visibility = View.GONE
+            return
+        }
+        conteneur.visibility = View.VISIBLE
+        val d = resources.displayMetrics.density
+        val cote = (CarteEtapeUi.DP_VIGNETTE * d).toInt()
+        val chevauchement = (CarteEtapeUi.DP_CHEVAUCHEMENT_VIGNETTE * d).toInt()
+        val chevauchementCercle = (CarteEtapeUi.DP_CHEVAUCHEMENT_CERCLE * d).toInt()
+        val rayon = CarteEtapeUi.DP_RAYON_VIGNETTE * d
+        photos.take(CarteEtapeUi.NB_VIGNETTES_MAX).forEachIndexed { i, photo ->
+            val vignette = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(cote, cote).apply {
+                    // Chevauchement de 8 dp entre deux miniatures.
+                    if (i > 0) marginStart = -chevauchement
+                }
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                // Tag URI : évite d'afficher une photo périmée si la vue est
+                // recyclée pendant le décodage asynchrone.
+                tag = photo.uri
+                // Coins arrondis 6 dp : le bitmap est découpé sur l'outline.
+                clipToOutline = true
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, rayon)
+                    }
+                }
+            }
+            chargerVignette(vignette, photo.uri)
+            conteneur.addView(vignette)
+        }
+        if (photos.size > CarteEtapeUi.NB_VIGNETTES_MAX) {
+            val reste = photos.size - CarteEtapeUi.NB_VIGNETTES_MAX
+            val cercle = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(cote, cote).apply {
+                    marginStart = -chevauchementCercle
+                }
+                setBackgroundResource(R.drawable.bg_cercle_teal)
+                setTextColor(Color.WHITE)
+                textSize = 8.5f
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = android.view.Gravity.CENTER
+                text = "+$reste"
+            }
+            conteneur.addView(cercle)
+        }
+    }
+
+    /**
+     * Décode la vignette hors fil UI (util.Vignettes, partagé avec les
+     * galeries) ; le tag URI évite d'afficher une photo périmée quand la vue
+     * a été recyclée pour une autre étape (même motif que
+     * [com.aurel.sejours.PhotosJourneeActivity]).
+     */
+    private fun chargerVignette(img: ImageView, uriStr: String) {
+        img.setImageBitmap(null)
+        lifecycleScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                decoderVignette(contentResolver, uriStr)
+            }
+            if (bmp != null && img.tag == uriStr) img.setImageBitmap(bmp)
+        }
+    }
+
+    /**
+     * (Re)place les puces document et le lien selon la décision de
+     * [CarteEtapeUi] : dans la ligne méta (puces dans le conteneur btnDoc,
+     * lien juste après la pile photos) ou sur la ligne 2 sous la barre
+     * d'action. Les vues sont re-parentées avec leurs clics (rien n'est
+     * recréé) ; ligne2 reste GONE tant qu'elle est vide (pas de flicker).
+     */
+    private fun placerDocsEtLien(
+        b: ItemEtapeBinding,
+        puces: List<View>,
+        enLigne2: Boolean
+    ) {
+        val gap = (CarteEtapeUi.DP_GAP * resources.displayMetrics.density).toInt()
+        // Les puces du bind précédent sont retirées des deux côtés ; les
+        // nouvelles sont posées là où la règle les place.
+        b.btnDoc.removeAllViews()
+        b.ligne2.removeAllViews()
+        if (enLigne2) {
+            puces.forEachIndexed { i, puce ->
+                (puce.layoutParams as LinearLayout.LayoutParams).marginStart =
+                    if (i == 0) 0 else gap
+                b.ligne2.addView(puce)
+            }
+            if (b.btnLien.parent !== b.ligne2) {
+                (b.btnLien.parent as? ViewGroup)?.removeView(b.btnLien)
+                b.ligne2.addView(b.btnLien)
+            }
+            b.ligne2.visibility =
+                if (puces.isEmpty() && b.btnLien.visibility != View.VISIBLE) View.GONE
+                else View.VISIBLE
+        } else {
+            puces.forEachIndexed { i, puce ->
+                (puce.layoutParams as LinearLayout.LayoutParams).marginStart =
+                    if (i == 0) 0 else gap
+                b.btnDoc.addView(puce)
+            }
+            // Le lien revient en méta, juste après la pile photos.
+            if (b.btnLien.parent !== b.meta) {
+                (b.btnLien.parent as? ViewGroup)?.removeView(b.btnLien)
+                b.meta.addView(b.btnLien, b.meta.indexOfChild(b.btnPhotos) + 1)
+            }
+            b.ligne2.visibility = View.GONE
+        }
+        // Le conteneur btnDoc ne prend de la place que s'il a des puces.
+        b.btnDoc.visibility = if (puces.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun estTrajet(e: Etape) =
