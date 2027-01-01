@@ -38,7 +38,13 @@ fun nouvelleVignette(context: Context): AppCompatImageView =
  */
 fun decoderVignette(resolver: ContentResolver, uriStr: String): Bitmap? {
     val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-    return resolver.openFileDescriptor(Uri.parse(uriStr), "r")?.use {
-        BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, opts)
+    // Une ligne MediaStore défectueuse (provider en erreur d'E/S) ne doit pas
+    // faire tomber toute la galerie : vignette vide plutôt que crash.
+    return try {
+        resolver.openFileDescriptor(Uri.parse(uriStr), "r")?.use {
+            BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, opts)
+        }
+    } catch (e: Exception) {
+        null
     }
 }

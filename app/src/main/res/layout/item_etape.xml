@@ -42,20 +42,6 @@
                     android:textColor="?android:attr/textColorPrimary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
-
-                <!-- Ouvre Google Maps au point de l'étape (masqué sans position). -->
-                <ImageButton
-                    android:id="@+id/btnMaps"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="4dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Ouvrir dans Google Maps"
-                    android:padding="2dp"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/ic_pin"
-                    app:tint="@color/teal_700"
-                    android:visibility="gone" />
             </LinearLayout>
 
             <TextView
@@ -131,19 +117,33 @@
                     android:layout_height="1dp"
                     android:layout_weight="1" />
 
-                <TextView
+                <!-- Cluster d'actions P8 : deux boutons ronds teal pleins
+                     côte à côte à droite — d'abord Google Maps (masqué sans
+                     position), puis l'œil « Détails ». Icônes teintées blanc. -->
+                <!-- Ouvre Google Maps au point de l'étape (masqué sans position). -->
+                <ImageButton
+                    android:id="@+id/btnMaps"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@drawable/bg_cercle_teal"
+                    android:contentDescription="Ouvrir dans Google Maps"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_pin"
+                    android:tint="@android:color/white"
+                    android:visibility="gone" />
+
+                <ImageButton
                     android:id="@+id/btnDetail"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_tag_doc"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:paddingTop="3dp"
-                    android:paddingBottom="3dp"
-                    android:text="Détail"
-                    android:textColor="@color/teal_700"
-                    android:textSize="11sp" />
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_cercle_teal"
+                    android:contentDescription="Détails de l'étape"
+                    android:padding="10dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_oeil"
+                    android:tint="@android:color/white" />
             </LinearLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

@@ -1,7 +1,9 @@
 package com.aurel.sejours
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -42,6 +44,10 @@ import kotlinx.coroutines.withContext
  * décodage MediaStore sont partagés avec [PhotosEtapeActivity] via
  * util/Vignettes ; le flow de permissions est partagé via
  * [DemandeurPhotosGalerie].
+ *
+ * Le clic d'une vignette ouvre la visionneuse en lui passant tout le
+ * contexte de la planche : voir le contrat d'extras documenté dans le
+ * companion ([EXTRA_PATHS], [EXTRA_INDEX], [EXTRA_NUMEROS], [EXTRA_DATES]).
  */
 class PhotosJourneeActivity : AppCompatActivity() {
 
@@ -49,6 +55,38 @@ class PhotosJourneeActivity : AppCompatActivity() {
         // Même convention d'extras que les autres activités de journée.
         const val EXTRA_JOURNEE_ID = "journee_id"
         const val EXTRA_SEJOUR_ID = "sejour_id"
+
+        // --- Contrat d'extras de la visionneuse enrichie ------------------
+        // (lu par [ImageViewerActivity] dans une passe ultérieure ; cet
+        // écran est le seul producteur). Au clic d'une vignette de la
+        // planche — et de toute autre entrée de cet écran ouvrant la
+        // visionneuse — l'Intent porte :
+        //
+        // - [ImageViewerActivity.EXTRA_PATH] (rétrocompatibilité) : uri
+        //   MediaStore de la photo cliquée ;
+        // - [EXTRA_PATHS] : ArrayList<String>, les uris de TOUTE la
+        //   planche dans le MÊME ordre que la grille, c'est-à-dire
+        //   l'ordre de [PhotosJourUi.planche] : photos groupées par étape
+        //   dans l'ordre du slider, puis les photos du jour sans étape qui
+        //   ferment la planche ;
+        // - [EXTRA_INDEX] : Int, index 0-based de la photo cliquée dans
+        //   [EXTRA_PATHS] ;
+        // - [EXTRA_NUMEROS] : IntArray de même taille que [EXTRA_PATHS],
+        //   le numéro d'étape de chaque photo : rang 1-based du groupe
+        //   d'étape dans l'ordre du slider ([PhotosJourUi.grouperParEtape]) ;
+        //   0 pour une photo sans étape. Une photo retenue par plusieurs
+        //   étapes porte le rang de la PREMIÈRE (celle où la planche la
+        //   place, même règle que [PhotosJourUi.planche]).
+        // - [EXTRA_DATES] : LongArray de même taille que [EXTRA_PATHS], la
+        //   date en millisecondes de chaque photo — celle utilisée pour
+        //   l'appairage/tri dans [Galerie.photosDuJour] : DATE_TAKEN si
+        //   renseigné, sinon DATE_MODIFIED ; 0L si introuvable (ne devrait
+        //   pas arriver : la planche provient de la même sélection
+        //   MediaStore).
+        const val EXTRA_PATHS = "paths"
+        const val EXTRA_INDEX = "index"
+        const val EXTRA_NUMEROS = "numeros"
+        const val EXTRA_DATES = "dates"
     }
 
     private lateinit var binding: ActivityPhotosJourneeBinding
@@ -58,6 +96,11 @@ class PhotosJourneeActivity : AppCompatActivity() {
     // État de la galerie, recalculé à chaque chargement des photos.
     private var groupes: List<GroupePhotosEtape> = emptyList()
     private var planche: List<PhotoGalerie> = emptyList()
+    // Plumbing de la visionneuse enrichie : parallèles à [planche] (même
+    // ordre), calculés avec elle — numéro d'étape 1-based (0 = sans étape)
+    // et date en millisecondes (DATE_TAKEN sinon DATE_MODIFIED).
+    private var plancheNumeros: IntArray = IntArray(0)
+    private var plancheDates: LongArray = LongArray(0)
     private var spanActuel = PhotosJourUi.SPAN_DEFAUT
     private lateinit var grilleLM: GrilleToutesRangées
 
@@ -104,12 +147,21 @@ class PhotosJourneeActivity : AppCompatActivity() {
     private fun chargerPhotos() {
         val j = db.journee(journeeId) ?: return
         lifecycleScope.launch {
-            val photos = withContext(Dispatchers.IO) {
-                Galerie.photosDuJour(this@PhotosJourneeActivity, j.date)
+            // Les deux lectures MediaStore (photos du jour + millis par uri)
+            // partagent la même sélection : la date renvoyée est exactement
+            // celle utilisée pour l'appairage/tri dans Galerie.photosDuJour.
+            val (photos, datesParUri) = withContext(Dispatchers.IO) {
+                Galerie.photosDuJour(this@PhotosJourneeActivity, j.date) to
+                    datesMediaStore(j.date)
             }
             val etapes = db.etapes(journeeId)
             groupes = PhotosJourUi.grouperParEtape(etapes, photos)
             planche = PhotosJourUi.planche(groupes, photos)
+            // Plumbing de la visionneuse enrichie : parallèles à la planche.
+            plancheNumeros = numerosParEtape()
+            plancheDates = LongArray(planche.size) { i ->
+                datesParUri[planche[i].uri] ?: 0L
+            }
             binding.rvSlider.visibility = if (groupes.isEmpty()) View.GONE else View.VISIBLE
             binding.rvSlider.adapter?.notifyDataSetChanged()
             binding.rvGrille.adapter?.notifyDataSetChanged()
@@ -122,6 +174,68 @@ class PhotosJourneeActivity : AppCompatActivity() {
                     "${groupes.size} étape(s) avec photo(s)"
             )
         }
+    }
+
+    /**
+     * Numéro d'étape de chaque photo de la planche, parallèle à [planche] :
+     * rang 1-based du PREMIER groupe d'étape (ordre du slider) contenant la
+     * photo — même règle que [PhotosJourUi.planche], qui place une photo
+     * proche de plusieurs étapes dans la première qui la retient. Les
+     * photos sans étape (celles qui ferment la planche) valent 0.
+     */
+    private fun numerosParEtape(): IntArray {
+        val rang = HashMap<String, Int>()
+        var numero = 1
+        for (g in groupes) {
+            for (p in g.photos) {
+                if (!rang.containsKey(p.uri)) rang[p.uri] = numero
+            }
+            numero++
+        }
+        return IntArray(planche.size) { i -> rang[planche[i].uri] ?: 0 }
+    }
+
+    /**
+     * Date en millisecondes de chaque photo du jour [journeeDate], indexée
+     * par uri MediaStore : DATE_TAKEN si renseigné, sinon DATE_MODIFIED —
+     * exactement la colonne utilisée pour l'appairage/tri dans
+     * [Galerie.photosDuJour] (même sélection, mêmes bornes via
+     * [Galerie.bornesJour]). La ligne [PhotoGalerie] ne portant pas le
+     * millis, on le recalcule ici. Appelé hors fil UI (voir
+     * [chargerPhotos]).
+     */
+    private fun datesMediaStore(journeeDate: String): Map<String, Long> {
+        val (debut, fin) = Galerie.bornesJour(journeeDate)
+        val out = HashMap<String, Long>()
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DATE_TAKEN,
+            MediaStore.Images.Media.DATE_MODIFIED
+        )
+        val selection = "(${MediaStore.Images.Media.DATE_TAKEN} >= ? AND " +
+            "${MediaStore.Images.Media.DATE_TAKEN} <= ?) OR " +
+            "(${MediaStore.Images.Media.DATE_TAKEN} IS NULL AND " +
+            "${MediaStore.Images.Media.DATE_MODIFIED} >= ? AND " +
+            "${MediaStore.Images.Media.DATE_MODIFIED} <= ?)"
+        contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            projection, selection,
+            arrayOf(debut.toString(), fin.toString(), debut.toString(), fin.toString()),
+            null
+        )?.use { c ->
+            val iId = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val iTaken = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
+            val iModified = c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_MODIFIED)
+            while (c.moveToNext()) {
+                val id = c.getLong(iId)
+                val uriStr = Uri.withAppendedPath(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toString()
+                ).toString()
+                val ms = if (c.isNull(iTaken)) c.getLong(iModified) else c.getLong(iTaken)
+                out[uriStr] = ms
+            }
+        }
+        return out
     }
 
     // ------------------------------------------- pinch de la grille
@@ -270,7 +384,8 @@ class PhotosJourneeActivity : AppCompatActivity() {
     }
 
     /** Grille : toutes les photos de la journée, vignettes carrées partagées
-     *  avec la galerie d'étape ; clic → visionneuse plein écran existante. */
+     *  avec la galerie d'étape ; clic → visionneuse plein écran, avec tout
+     *  le contrat d'extras documenté dans le companion. */
     private inner class AdaptateurGrille :
         RecyclerView.Adapter<AdaptateurGrille.VH>() {
 
@@ -295,9 +410,21 @@ class PhotosJourneeActivity : AppCompatActivity() {
             img.contentDescription = p.nom
             chargerVignette(img, p.uri)
             img.setOnClickListener {
+                // Index relu au clic (pas au bind) : la planche peut avoir
+                // été rechargée entre les deux.
+                val pos = holder.bindingAdapterPosition
+                if (pos !in planche.indices) return@setOnClickListener
                 startActivity(
                     Intent(this@PhotosJourneeActivity, ImageViewerActivity::class.java)
-                        .putExtra(ImageViewerActivity.EXTRA_PATH, p.uri)
+                        // Rétrocompatibilité : uri de la photo cliquée.
+                        .putExtra(ImageViewerActivity.EXTRA_PATH, planche[pos].uri)
+                        // Contrat visionneuse enrichie (voir companion) :
+                        // planche complète dans l'ordre de la grille, index
+                        // cliqué, numéro d'étape et date en millisecondes.
+                        .putStringArrayListExtra(EXTRA_PATHS, ArrayList(planche.map { it.uri }))
+                        .putExtra(EXTRA_INDEX, pos)
+                        .putExtra(EXTRA_NUMEROS, plancheNumeros)
+                        .putExtra(EXTRA_DATES, plancheDates)
                 )
             }
         }

@@ -114,6 +114,10 @@
         </FrameLayout>
     </LinearLayout>
 
+    <!-- Menu dépliant : une ligne par action (libellé + FAB mini). Le clic
+         est porté par la ligne entière ; les FAB mini sont non cliquables
+         (le style Material les rend cliquables par défaut) pour que le
+         toucher atteigne le wrapper. -->
     <LinearLayout
         android:id="@+id/fabMenu"
         android:layout_width="wrap_content"
@@ -127,36 +131,102 @@
 
         <!-- Galerie photo de la journée : ne s'affiche que si au moins une
              étape a des photos (visibilité gérée par JourneeActivity via
-             PhotosJourUi). -->
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/btnPhotos"
+             PhotosJourUi, sur la ligne entière libellé + FAB). -->
+        <LinearLayout
+            android:id="@+id/lignePhotos"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
-            android:contentDescription="Galerie photo de la journée"
-            android:src="@drawable/ic_photos"
-            android:visibility="gone"
-            app:backgroundTint="?attr/colorPrimary"
-            app:tint="@android:color/white" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
 
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/btnGoogleMap"
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_label_fab"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="Galerie"
+                android:textColor="@android:color/white"
+                android:textSize="14sp" />
+
+            <com.google.android.material.floatingactionbutton.FloatingActionButton
+                android:id="@+id/btnPhotos"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clickable="false"
+                android:contentDescription="Galerie photo de la journée"
+                android:src="@drawable/ic_photos"
+                app:backgroundTint="?attr/colorPrimary"
+                app:tint="@android:color/white" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ligneMaps"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
-            android:contentDescription="Ouvrir dans Google Maps"
-            android:src="@drawable/ic_maps"
-            app:backgroundTint="?attr/colorPrimary"
-            app:tint="@android:color/white" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/fabPlus"
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_label_fab"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="Google Maps"
+                android:textColor="@android:color/white"
+                android:textSize="14sp" />
+
+            <com.google.android.material.floatingactionbutton.FloatingActionButton
+                android:id="@+id/btnGoogleMap"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clickable="false"
+                android:contentDescription="Ouvrir dans Google Maps"
+                android:src="@drawable/ic_maps"
+                app:backgroundTint="?attr/colorPrimary"
+                app:tint="@android:color/white" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ligneEtape"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Ajouter une étape"
-            android:src="@android:drawable/ic_input_add"
-            app:backgroundTint="?attr/colorPrimary"
-            app:tint="@android:color/white" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_label_fab"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="étape"
+                android:textColor="@android:color/white"
+                android:textSize="14sp" />
+
+            <com.google.android.material.floatingactionbutton.FloatingActionButton
+                android:id="@+id/fabPlus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clickable="false"
+                android:contentDescription="Ajouter une étape"
+                android:src="@android:drawable/ic_input_add"
+                app:backgroundTint="?attr/colorPrimary"
+                app:tint="@android:color/white" />
+        </LinearLayout>
     </LinearLayout>
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton

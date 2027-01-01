@@ -133,20 +133,22 @@ class JourneeActivity : AppCompatActivity() {
             binding.fabMenu.visibility =
                 if (binding.fabMenu.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
-        binding.fabPlus.setOnClickListener {
+        // Clics portés par les lignes entières (libellé + FAB mini) : les FAB
+        // sont non cliquables dans le XML pour que le wrapper reçoive le clic.
+        binding.ligneEtape.setOnClickListener {
             binding.fabMenu.visibility = View.GONE
             val i = Intent(this, EtapeEditActivity::class.java)
             i.putExtra(EtapeEditActivity.EXTRA_JOURNEE_ID, journeeId)
             i.putExtra(EtapeEditActivity.EXTRA_SEJOUR_ID, sejourId)
             ajoutEtape.launch(i)
         }
-        binding.btnGoogleMap.setOnClickListener {
+        binding.ligneMaps.setOnClickListener {
             binding.fabMenu.visibility = View.GONE
             ouvrirGoogleMaps()
         }
         // Galerie photo : visible seulement si au moins une étape a des photos
         // (visibilité gérée par majBoutonPhotos, logique partagée PhotosJourUi).
-        binding.btnPhotos.setOnClickListener {
+        binding.lignePhotos.setOnClickListener {
             binding.fabMenu.visibility = View.GONE
             val i = Intent(this, PhotosJourneeActivity::class.java)
             i.putExtra(PhotosJourneeActivity.EXTRA_JOURNEE_ID, journeeId)
@@ -225,11 +227,13 @@ class JourneeActivity : AppCompatActivity() {
         majBoutonPhotos()
     }
 
-    /** Le bouton photo du menu FAB ne s'affiche que si au moins une étape de
-     *  la journée a des photos (logique partagée avec la galerie, PhotosJourUi). */
+    /** La ligne « Galerie » du menu FAB ne s'affiche que si au moins une étape
+     *  de la journée a des photos (logique partagée avec la galerie,
+     *  PhotosJourUi). La visibilité est posée sur la ligne entière pour que
+     *  libellé et FAB se masquent ensemble. */
     private fun majBoutonPhotos() {
         val groupes = PhotosJourUi.grouperParEtape(etapes, photosJour)
-        binding.btnPhotos.visibility =
+        binding.lignePhotos.visibility =
             if (PhotosJourUi.boutonPhotosVisible(groupes)) View.VISIBLE else View.GONE
     }
 
