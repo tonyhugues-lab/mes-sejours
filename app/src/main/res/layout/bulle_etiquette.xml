@@ -18,21 +18,22 @@
             android:layout_height="match_parent"
             android:background="@drawable/bulle_etiquette_barre" />
 
-        <!-- Icône en tête de bulle (marker.tag via BulleIconeInfoWindow) ;
-             masquée (GONE) sur les cartes qui n'y optent pas : rendu inchangé. -->
+        <!-- Icône en tête de bulle (registre MiniCarte.iconeBulle) ; masquée
+             (GONE) sur les cartes qui n'y optent pas : rendu inchangé. -->
         <ImageView
             android:id="@+id/bubble_image"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
             android:layout_gravity="center_vertical"
-            android:layout_marginEnd="8dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="6dp"
             android:visibility="gone" />
 
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingStart="10dp"
+            android:paddingStart="2dp"
             android:paddingEnd="12dp"
             android:paddingTop="7dp"
             android:paddingBottom="7dp">
@@ -41,6 +42,7 @@
                 android:id="@+id/bubble_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:gravity="start"
                 android:textColor="#111111"
                 android:textSize="14sp"
                 android:textStyle="bold"
@@ -51,6 +53,7 @@
                 android:id="@+id/bubble_description"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:gravity="start"
                 android:textColor="#00796B"
                 android:textSize="12sp"
                 android:textStyle="bold"

@@ -202,6 +202,8 @@ class TrajetDetailActivity : AppCompatActivity() {
             map.overlays.addAll(polylignes)
 
             // Pastilles numérotées par leg, sauf aux extrémités (gérées en dessous).
+            // Bulle au même format que les extrémités : icône + nom (étape, sinon
+            // nom de l'arrêt du leg, sinon « Étape n°X ») + horaire teal du leg.
             val marqueurs = ArrayList<Marker>()
             for (i in 0 until jl.length()) {
                 val p = ptsLegs[i].firstOrNull() ?: continue
@@ -209,10 +211,21 @@ class TrajetDetailActivity : AppCompatActivity() {
                 if (fin != null && proche(p, fin)) continue
                 val num = numeroEtape(p) ?: (i + 1)
                 val st = etapeProche(p)
+                val leg = try {
+                    jl.getJSONObject(i)
+                } catch (ex: Exception) {
+                    null
+                }
+                val horaireLeg = if (leg != null) {
+                    listOf(leg.optString("debut"), leg.optString("fin"))
+                        .filter { it.isNotEmpty() }.distinct().joinToString(" → ")
+                } else ""
+                val nom = st?.lieu
+                    ?: leg?.optString("de").orEmpty().ifBlank { "Étape n°$num" }
                 val m = MiniCarte.pastilleNumero(map, p, num)
                 MiniCarte.iconeBulle(map, m, Icons.numero(map.context, num))
-                m.snippet = horairesEtape(st)
-                marqueurs.add(MiniCarte.avecBulle(map, m, st?.lieu ?: "Étape n°$num"))
+                m.snippet = if (st != null) horairesEtape(st) else horaireLeg
+                marqueurs.add(MiniCarte.avecBulle(map, m, nom))
             }
             map.overlays.addAll(marqueurs) // au-dessus des polylignes
 

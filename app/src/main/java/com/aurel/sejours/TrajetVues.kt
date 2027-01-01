@@ -660,10 +660,15 @@ class BulleIconeInfoWindow(layoutResId: Int, mapView: MapView) :
         super.onOpen(item)
         val v = mView ?: return
         val img = v.findViewById<ImageView>(R.id.bubble_image) ?: return
+        // Ligne teal masquée quand la bulle n'a pas d'horaire : le titre reste
+        // alors seul, aligné à gauche contre l'icône (maquette stricte).
+        val desc = v.findViewById<TextView>(R.id.bubble_description)
+        val snip = (item as? org.osmdroid.views.overlay.Marker)?.snippet
+        desc?.visibility = if (snip.isNullOrEmpty()) View.GONE else View.VISIBLE
         val ref = mMarkerRef
         val ic = ref?.let { MiniCarte.iconeDeBulle(it) }
         if (ic != null) {
-            val s = (18 * mapView.context.resources.displayMetrics.density).toInt()
+            val s = (24 * mapView.context.resources.displayMetrics.density).toInt()
             (img.layoutParams as android.view.ViewGroup.LayoutParams).apply {
                 width = s
                 height = s
