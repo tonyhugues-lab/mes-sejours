@@ -17,8 +17,10 @@ import androidx.appcompat.widget.AppCompatImageView
 
 /**
  * Vignette carrée standard de galerie : hauteur imposée égale à la largeur
- * (mesure), [ImageView.ScaleType.CENTER_CROP] et petits interstices
- * (padding de 6 px autour de chaque photo, comme la maquette validée).
+ * (mesure), [ImageView.ScaleType.CENTER_CROP] et interstices TRÈS fins
+ * (padding de 2 px autour de chaque photo — seam cheveu comme la capture de
+ * référence Google Photos de l'utilisateur ; l'ancienne valeur 6 px laissait
+ * des bordures visibles entre les photos).
  */
 fun nouvelleVignette(context: Context): AppCompatImageView =
     object : AppCompatImageView(context) {
@@ -27,7 +29,7 @@ fun nouvelleVignette(context: Context): AppCompatImageView =
         }
     }.apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
-        setPadding(6, 6, 6, 6)
+        setPadding(2, 2, 2, 2)
     }
 
 /**
