@@ -18,6 +18,16 @@
             android:layout_height="match_parent"
             android:background="@drawable/bulle_etiquette_barre" />
 
+        <!-- Icône en tête de bulle (marker.tag via BulleIconeInfoWindow) ;
+             masquée (GONE) sur les cartes qui n'y optent pas : rendu inchangé. -->
+        <ImageView
+            android:id="@+id/bubble_image"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_gravity="center_vertical"
+            android:layout_marginEnd="8dp"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -54,12 +64,6 @@
                 android:visibility="gone"
                 android:text="Address" />
         </LinearLayout>
-
-        <ImageView
-            android:id="@+id/bubble_image"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:visibility="gone" />
 
         <Button
             android:id="@+id/bubble_moreinfo"

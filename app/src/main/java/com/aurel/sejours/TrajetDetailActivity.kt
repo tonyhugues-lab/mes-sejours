@@ -9,6 +9,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.aurel.sejours.data.Db
 import com.aurel.sejours.databinding.ActivityTrajetDetailBinding
+import com.aurel.sejours.util.Icons
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
 import org.osmdroid.util.GeoPoint
@@ -72,7 +73,7 @@ class TrajetDetailActivity : AppCompatActivity() {
                 binding.container.addView(note(e.description, 13f, false, 0xFF8D6E63.toInt()))
             }
         } else {
-            binding.container.addView(BilletViews.construire(this, json))
+            binding.container.addView(BilletViews.construire(this, json, numeros = true))
         }
         dessinerCarte(e, json)
     }
@@ -99,16 +100,34 @@ class TrajetDetailActivity : AppCompatActivity() {
             Math.hypot(a.latitude - b.latitude, a.longitude - b.longitude) < 0.0005
         // Numérotation des étapes comme sur la carte journée (trajets non comptés).
         val etapesJ = if (journeeId > 0) db.etapes(journeeId) else emptyList()
+        fun etapeNonTrajet(ej: com.aurel.sejours.data.Etape) =
+            ej.trajetJson == null && !ej.description.startsWith("≈")
         fun numeroEtape(g: GeoPoint): Int? {
             var n = 0
             for (ej in etapesJ) {
-                if (ej.trajetJson != null || ej.description.startsWith("≈")) continue
+                if (!etapeNonTrajet(ej)) continue
                 val la = ej.lat ?: continue
                 val lo = ej.lon ?: continue
                 n++
                 if (proche(GeoPoint(la, lo), g)) return n
             }
             return null
+        }
+        /** Étape réelle (lieu + horaires) au point donné, pour les bulles. */
+        fun etapeProche(g: GeoPoint): com.aurel.sejours.data.Etape? {
+            for (ej in etapesJ) {
+                if (!etapeNonTrajet(ej)) continue
+                val la = ej.lat ?: continue
+                val lo = ej.lon ?: continue
+                if (proche(GeoPoint(la, lo), g)) return ej
+            }
+            return null
+        }
+        /** Horaires d'une étape pour le snippet de sa bulle (« 09:30 → 11:00 »). */
+        fun horairesEtape(e: com.aurel.sejours.data.Etape?): String {
+            if (e == null) return ""
+            return listOf(e.heure, e.heureFin).filter { !it.isNullOrEmpty() }
+                .distinct().joinToString(" → ")
         }
         val hotel = if (sejourId > 0) db.documents(sejourId).firstOrNull {
             it.type == com.aurel.sejours.data.DocumentType.HOTEL &&
@@ -117,15 +136,22 @@ class TrajetDetailActivity : AppCompatActivity() {
         fun estHotel(g: GeoPoint) =
             hotel != null && proche(g, GeoPoint(hotel.lat!!, hotel.lon!!))
 
-        /** Ajoute les marqueurs d'une extrémité avec leur bulle d'info. */
-        fun ajouterExtremites(g: GeoPoint, numDefaut: Int? = null) {
+        /** Ajoute les marqueurs d'une extrémité avec leur bulle d'info :
+         *  icône de carte + nom réel de l'étape (ou de l'hôtel) — maquette
+         *  validée 01/2027 ; repli « Étape n°X » sans étape reconnue. */
+        fun ajouterExtremites(g: GeoPoint, numDefaut: Int? = null, role: String = "") {
             val num = numeroEtape(g) ?: numDefaut
             val h = estHotel(g)
+            val st = etapeProche(g)
+            val icone: android.graphics.drawable.Drawable =
+                if (h) Icons.hotel(map.context) else Icons.numero(map.context, num ?: 1)
+            val titre = if (h) (hotel?.nom ?: "Hôtel") else (st?.lieu ?: "Étape n°${num ?: 1}")
+            val snip = if (h) role else horairesEtape(st)
             map.overlays.addAll(
-                MiniCarte.marqueursExtremite(map, g, num, h).map {
-                    MiniCarte.avecBulle(
-                        map, it, if (h) "Hôtel" else "Étape n°${num ?: 1}"
-                    )
+                MiniCarte.marqueursExtremite(map, g, num, h).map { m ->
+                    MiniCarte.iconeBulle(map, m, icone)
+                    m.snippet = snip
+                    MiniCarte.avecBulle(map, m, titre)
                 }
             )
         }
@@ -167,18 +193,19 @@ class TrajetDetailActivity : AppCompatActivity() {
                 val p = ptsLegs[i].firstOrNull() ?: continue
                 if (debut != null && proche(p, debut)) continue
                 if (fin != null && proche(p, fin)) continue
-                marqueurs.add(
-                    MiniCarte.avecBulle(
-                        map, MiniCarte.pastilleNumero(map, p, i + 1), "Étape n°${i + 1}"
-                    )
-                )
+                val num = numeroEtape(p) ?: (i + 1)
+                val st = etapeProche(p)
+                val m = MiniCarte.pastilleNumero(map, p, num)
+                MiniCarte.iconeBulle(map, m, Icons.numero(map.context, num))
+                m.snippet = horairesEtape(st)
+                marqueurs.add(MiniCarte.avecBulle(map, m, st?.lieu ?: "Étape n°$num"))
             }
             map.overlays.addAll(marqueurs) // au-dessus des polylignes
 
             // Départ : icône correspondant à la carte journée (hôtel, numéro d'étape).
-            debut?.let { d -> ajouterExtremites(d) }
+            debut?.let { d -> ajouterExtremites(d, role = "Départ du trajet") }
             // Arrivée : numéro d'étape (ou dernier leg) + icône hôtel le cas échéant.
-            fin?.let { f -> ajouterExtremites(f, jl.length()) }
+            fin?.let { f -> ajouterExtremites(f, jl.length(), role = "Arrivée du trajet") }
             if (all.size >= 2) MiniCarte.zoomApresMesure(map, all)
             return
         }

@@ -99,19 +99,27 @@ object BilletViews {
         }
     }
 
-    /** Construit le billet (maquette 3) à partir d'un trajet_json. */
-    fun construire(context: Context, j: JSONObject, footer: Boolean = true): LinearLayout {
+    /** Construit le billet (maquette 3) à partir d'un trajet_json.
+     *  `numeros` : ajoute le numéro de leg entre l'icône et le texte de chaque
+     *  ligne (écran détail uniquement ; la fenêtre de choix reste sans). */
+    fun construire(
+        context: Context, j: JSONObject, footer: Boolean = true,
+        numeros: Boolean = false
+    ): LinearLayout {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.bg_ticket)
             setPadding(dp(context, 18), dp(context, 16), dp(context, 18), dp(context, 14))
         }
-        card.addView(contenu(context, j, footer))
+        card.addView(contenu(context, j, footer, numeros))
         return card
     }
 
     /** Contenu du billet sans son décor de carte (réutilisé par le choix des trajets). */
-    fun contenu(context: Context, j: JSONObject, footer: Boolean = true): LinearLayout {
+    fun contenu(
+        context: Context, j: JSONObject, footer: Boolean = true,
+        numeros: Boolean = false
+    ): LinearLayout {
         val dureeMin = j.optInt("dureeMin", 0)
         val depart = j.optString("depart", "")
         val arrivee = j.optString("arrivee", "")
@@ -202,7 +210,7 @@ object BilletViews {
             if (i > 0) col.addView(separateur(context))
 
             val bloc = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-            bloc.addView(ligneTrajet(context, mode, txt, horaires))
+            bloc.addView(ligneTrajet(context, mode, txt, horaires, if (numeros) i + 1 else null))
 
             // Ligne de traduction (si le texte est en japonais).
             val tvTrad = note(context, "", 11.5f, false, 0xFF6D4C41.toInt(), top = 2)
@@ -249,13 +257,32 @@ object BilletViews {
         return col
     }
 
-    private fun ligneTrajet(context: Context, mode: String, txt: String, horaires: String): LinearLayout {
+    private fun ligneTrajet(
+        context: Context, mode: String, txt: String, horaires: String,
+        num: Int? = null
+    ): LinearLayout {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(context, 9), 0, dp(context, 9))
         }
         row.addView(icone(context, iconeMode(mode), couleurMode(mode), 16))
+        // Numéro de leg (compteur des pastilles de la carte du détail) entre
+        // l'icône et le texte : « 🚶 ① Marche » (écran détail uniquement).
+        if (num != null) {
+            row.addView(TextView(context).apply {
+                text = num.toString()
+                textSize = 10f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setBackgroundResource(R.drawable.bg_num_leg)
+                val s = dp(context, 16)
+                layoutParams = LinearLayout.LayoutParams(s, s).apply {
+                    marginStart = dp(context, 6)
+                }
+            })
+        }
         val tvTxt = TextView(context).apply {
             text = txt
             textSize = 13f
@@ -459,14 +486,27 @@ object MiniCarte {
 
     private val bullesIw = HashMap<Int, org.osmdroid.views.overlay.infowindow.MarkerInfoWindow>()
 
+    /** Icônes de bulle par marqueur (clé = identité du marker) : osmdroid n'expose
+     *  aucun champ libre sur Marker, le registre porte l'icône à afficher en tête
+     *  de la bulle (voir [BulleIconeInfoWindow]). */
+    private val iconeBulles = HashMap<Int, android.graphics.drawable.Drawable>()
+
+    /** Atache à un marqueur l'icône affichée en tête de sa bulle. */
+    fun iconeBulle(map: MapView, m: Marker, icone: android.graphics.drawable.Drawable): Marker {
+        iconeBulles[System.identityHashCode(m)] = icone
+        return m
+    }
+
+    /** Icône de bulle d'un marqueur (registre partagé), null si aucune. */
+    fun iconeDeBulle(m: Marker): android.graphics.drawable.Drawable? =
+        iconeBulles[System.identityHashCode(m)]
+
     /** Marqueur avec la bulle « étiquette » de l'app : une seule InfoWindow
      *  osmdroid partagée par carte (titre + snippet remplis par osmdroid). */
     fun bulleMarker(map: MapView, m: Marker): Marker {
         val cle = System.identityHashCode(map)
         val iw = bullesIw.getOrPut(cle) {
-            org.osmdroid.views.overlay.infowindow.MarkerInfoWindow(
-                R.layout.bulle_etiquette, map
-            )
+            BulleIconeInfoWindow(R.layout.bulle_etiquette, map)
         }
         m.setInfoWindow(iw)
         return m
@@ -606,5 +646,33 @@ object MiniCarte {
                     map.controller.setZoom(14.0)
                 }
             })
+    }
+}
+
+/** Bulle « étiquette » avec icône en tête : MarkerInfoWindow usuel (titre et
+ *  snippet remplis par osmdroid) PLUS l'icône portée par `marker.tag`
+ *  (Drawable), dessinée dans `bubble_image` à 18 dp. Sans tag (cartes qui
+ *  n'optent pas pour l'icône), le champ reste masqué : rendu inchangé. */
+class BulleIconeInfoWindow(layoutResId: Int, mapView: MapView) :
+    org.osmdroid.views.overlay.infowindow.MarkerInfoWindow(layoutResId, mapView) {
+
+    override fun onOpen(item: Any) {
+        super.onOpen(item)
+        val v = mView ?: return
+        val img = v.findViewById<ImageView>(R.id.bubble_image) ?: return
+        val ref = mMarkerRef
+        val ic = ref?.let { MiniCarte.iconeDeBulle(it) }
+        if (ic != null) {
+            val s = (18 * mapView.context.resources.displayMetrics.density).toInt()
+            (img.layoutParams as android.view.ViewGroup.LayoutParams).apply {
+                width = s
+                height = s
+            }
+            img.setImageDrawable(ic)
+            img.visibility = View.VISIBLE
+            img.requestLayout()
+        } else {
+            img.visibility = View.GONE
+        }
     }
 }
