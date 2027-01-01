@@ -2,10 +2,6 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
-        android:id="@+id/action_trajets"
-        android:title="Trajets entre les points"
-        app:showAsAction="never" />
-    <item
         android:id="@+id/action_segments_marche"
         android:title="Afficher trajets à pied"
         app:showAsAction="never" />

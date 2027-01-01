@@ -8,6 +8,7 @@ import androidx.lifecycle.lifecycleScope
 import com.aurel.sejours.data.Db
 import com.aurel.sejours.data.DocumentType
 import com.aurel.sejours.data.Etape
+import com.aurel.sejours.data.ListePays
 import com.aurel.sejours.databinding.DialogTrajetBinding
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.timepicker.MaterialTimePicker
@@ -35,11 +36,26 @@ class DialogueTrajets(
     private val dateJournee: String,
     private val etapes: List<Etape>,
     private val estTrajet: (Etape) -> Boolean,
+    /** Lancement de la fenêtre de sélection par l'activité hôte (son
+     *  ActivityResultLauncher : au CHOIX d'un trajet, la modal se ferme). */
+    private val lancerPicker: (Intent) -> Unit,
     private val surFermeture: () -> Unit
 ) {
 
+    /** Dialogue courant, refermé quand un trajet est choisi dans la fenêtre. */
+    private var dlg: androidx.appcompat.app.AlertDialog? = null
+
+    /** Ferme la modal de recherche de trajet (appelé par l'hôte au retour
+     *  positive de la fenêtre de sélection d'itinéraire). */
+    fun fermer() {
+        dlg?.dismiss()
+    }
+
     /** Ouvre le dialogue et branche tous ses contrôles. */
     fun ouvrir() {
+        // Fuseau du PAYS du séjour : les horaires MOTIS se requêtent et
+        // s'affichent dans ce fuseau, jamais dans celui de l'appareil.
+        val zone = ListePays.zoneDe(db.sejour(sejourId)?.pays)
         val pts = ArrayList<Trajets.PointJournee>()
         val sources = ArrayList<Any?>() // étape ou document à l'origine de chaque point
         val docs = db.documents(sejourId)
@@ -108,6 +124,7 @@ class DialogueTrajets(
         b.actTo.setOnItemClickListener { _, _, _, _ -> calculeHeureDep() }
         b.actFrom.setOnClickListener { b.actFrom.showDropDown() }
         b.actTo.setOnClickListener { b.actTo.showDropDown() }
+        var calculEnCours = false
 
         b.btnHeureDep.setOnClickListener {
             val base = (heureDep ?: Trajets.heureMaintenant())
@@ -128,6 +145,10 @@ class DialogueTrajets(
         }
 
         b.btnCalculer.setOnClickListener {
+            // Garde anti-double-lancement : un clic rapide sur « Calculer »
+            // ne doit pas ouvrir deux fenêtres de résultats.
+            if (calculEnCours) return@setOnClickListener
+            calculEnCours = true
             val fi = idxFrom()
             val ti2 = idxTo()
             if (fi == ti2) {
@@ -143,25 +164,29 @@ class DialogueTrajets(
                 // géométrie en IO, puis mise à jour de l'UI sur le fil
                 // principal.
                 activity.lifecycleScope.launch {
-                    val (msg, geoMin) = withContext(Dispatchers.IO) {
-                        Trajets.piedMessage(p1.lat, p1.lon, p2.lat, p2.lon) to
-                            Trajets.piedGeoSync(p1.lat, p1.lon, p2.lat, p2.lon)
-                    }
-                    b.tvResult.text = msg
-                    val (geo, min) = geoMin ?: (emptyList<DoubleArray>() to 0)
-                    if (geo.size >= 2) {
-                        // Le trajet à pied passe par la fenêtre de sélection
-                        // (« Choisir ce trajet ») comme bus/train.
-                        // La trace n'est mémorisée qu'au CHOIX de l'itinéraire.
-                        val debut = heureDep ?: Trajets.heureMaintenant()
-                        val j = Trajets.jsonPied(
-                            dateJournee, debut, if (min > 0) min else 1,
-                            labels.getOrNull(fi) ?: "Départ", labels.getOrNull(ti2) ?: "Arrivée",
-                            geo
-                        )
-                        val fPied = File(activity.filesDir, "trajet_pied.json")
-                        fPied.writeText(j)
-                        ouvrirPicker(fPied.absolutePath, p1, p2, heureDep)
+                    try {
+                        val (msg, geoMin) = withContext(Dispatchers.IO) {
+                            Trajets.piedMessage(p1.lat, p1.lon, p2.lat, p2.lon) to
+                                Trajets.piedGeoSync(p1.lat, p1.lon, p2.lat, p2.lon)
+                        }
+                        b.tvResult.text = msg
+                        val (geo, min) = geoMin ?: (emptyList<DoubleArray>() to 0)
+                        if (geo.size >= 2) {
+                            // Le trajet à pied passe par la fenêtre de sélection
+                            // (« Choisir ce trajet ») comme bus/train.
+                            // La trace n'est mémorisée qu'au CHOIX de l'itinéraire.
+                            val debut = heureDep ?: Trajets.heureMaintenant()
+                            val j = Trajets.jsonPied(
+                                dateJournee, debut, if (min > 0) min else 1,
+                                labels.getOrNull(fi) ?: "Départ", labels.getOrNull(ti2) ?: "Arrivée",
+                                geo, zone
+                            )
+                            val fPied = File(activity.filesDir, "trajet_pied.json")
+                            fPied.writeText(j)
+                            ouvrirPicker(fPied.absolutePath, p1, p2, heureDep, zone)
+                        }
+                    } finally {
+                        calculEnCours = false
                     }
                 }
             } else {
@@ -177,33 +202,38 @@ class DialogueTrajets(
                 // l'activité (lifecycleScope) : calcul en IO, puis ouverture
                 // de la fenêtre sur le fil principal.
                 activity.lifecycleScope.launch {
-                    val (raw, fallback) = withContext(Dispatchers.IO) {
-                        Trajets.planTransportsSync(
-                            p1.lat, p1.lon, p2.lat, p2.lon, dateJournee,
-                            departSouhaitee, arriveeSouhaitee
-                        )
-                    }
-                    if (raw == null) {
-                        b.tvResult.text = fallback ?: "Aucun itinéraire trouvé."
-                    } else {
-                        DebugLog.i("TRAJETS", "ouverture fenêtre itinéraires")
-                        b.tvResult.text = "Itinéraires ouverts dans la fenêtre dédiée."
-                        // Le JSON brut MOTIS peut être très volumineux : on le passe
-                        // par fichier (un Intent trop gros fait planer l'app).
-                        val fRaw = File(activity.filesDir, "trajet_raw.json")
-                        fRaw.writeText(raw)
-                        ouvrirPicker(fRaw.absolutePath, p1, p2, departSouhaitee)
+                    try {
+                        val (raw, fallback) = withContext(Dispatchers.IO) {
+                            Trajets.planTransportsSync(
+                                p1.lat, p1.lon, p2.lat, p2.lon, dateJournee,
+                                departSouhaitee, arriveeSouhaitee, zone
+                            )
+                        }
+                        if (raw == null) {
+                            b.tvResult.text = fallback ?: "Aucun itinéraire trouvé."
+                        } else {
+                            DebugLog.i("TRAJETS", "ouverture fenêtre itinéraires")
+                            b.tvResult.text = "Itinéraires ouverts dans la fenêtre dédiée."
+                            // Le JSON brut MOTIS peut être très volumineux : on le passe
+                            // par fichier (un Intent trop gros fait planer l'app).
+                            val fRaw = File(activity.filesDir, "trajet_raw.json")
+                            fRaw.writeText(raw)
+                            ouvrirPicker(fRaw.absolutePath, p1, p2, departSouhaitee, zone)
+                        }
+                    } finally {
+                        calculEnCours = false
                     }
                 }
             }
         }
-        val dlg = MaterialAlertDialogBuilder(activity)
+        val dlgShow = MaterialAlertDialogBuilder(activity)
             .setTitle("Trajet entre deux points")
             .setView(b.root)
             .setPositiveButton("Fermer", null)
             .show()
+        dlg = dlgShow
         // Rafraîchit la journée quelle que soit la façon de fermer (Fermer ou retour).
-        dlg.setOnDismissListener { surFermeture() }
+        dlgShow.setOnDismissListener { surFermeture() }
     }
 
     /** Ouvre la fenêtre de sélection d'itinéraire avec le JSON brut passé par fichier. */
@@ -211,7 +241,8 @@ class DialogueTrajets(
         rawFile: String,
         p1: Trajets.PointJournee,
         p2: Trajets.PointJournee,
-        heureDep: String?
+        heureDep: String?,
+        zone: java.time.ZoneId
     ) {
         val i = Intent(activity, TrajetPickerActivity::class.java)
         i.putExtra(TrajetPickerActivity.EXTRA_RAW_FILE, rawFile)
@@ -223,7 +254,8 @@ class DialogueTrajets(
         i.putExtra(TrajetPickerActivity.EXTRA_FROM_HEURE, heureDep)
         i.putExtra(TrajetPickerActivity.EXTRA_FROM_LABEL, p1.label)
         i.putExtra(TrajetPickerActivity.EXTRA_TO_LABEL, p2.label)
-        activity.startActivity(i)
+        i.putExtra(TrajetPickerActivity.EXTRA_ZONE, zone.id)
+        lancerPicker(i)
     }
 
     private fun toast(msg: String) =

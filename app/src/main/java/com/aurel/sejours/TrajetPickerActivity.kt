@@ -35,6 +35,7 @@ class TrajetPickerActivity : AppCompatActivity() {
         const val EXTRA_FROM_LABEL = "fromLabel"
         const val EXTRA_TO_LABEL = "toLabel"
         const val EXTRA_TRACE_ID = "traceId"
+        const val EXTRA_ZONE = "zone"
     }
 
     private lateinit var binding: ActivityTrajetPickerBinding
@@ -75,7 +76,18 @@ class TrajetPickerActivity : AppCompatActivity() {
                 null
             }
         }
-        val itins = if (raw != null) Trajets.parseItineraires(raw) else emptyList()
+        val itins = if (raw != null) {
+            // Fuseau du pays du séjour passé par la modal : les horaires
+            // s'affichent dans le fuseau du voyage, pas de l'appareil.
+            val zone = intent.getStringExtra(EXTRA_ZONE)?.let { z ->
+                try {
+                    java.time.ZoneId.of(z)
+                } catch (e: Exception) {
+                    java.time.ZoneId.systemDefault()
+                }
+            } ?: java.time.ZoneId.systemDefault()
+            Trajets.parseItineraires(raw, zone)
+        } else emptyList()
         DebugLog.i("TRAJETS", "fenêtre itinéraires : ${if (itins.size == 1) "1 proposition" else "${itins.size} propositions"}")
 
         if (itins.isEmpty()) {
@@ -310,6 +322,9 @@ class TrajetPickerActivity : AppCompatActivity() {
                 etapeArrivee?.ordre?.minus(0.5), itinToJson(itin, traceId, Trajets.legsGeo(raw, k)))
             DebugLog.i("TRAJETS", "trajet n°${k + 1} enregistré comme étape (journée $journeeId, rang=$rang)")
             Toast.makeText(this, "Trajet enregistré dans la journée", Toast.LENGTH_SHORT).show()
+            // Résultat positif : la modal de recherche de trajet (côté journée)
+            // se ferme quand l'utilisateur revient.
+            setResult(RESULT_OK)
             finish()
         }
 

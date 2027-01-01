@@ -67,9 +67,10 @@ object Trajets {
      *  (MOTIS). Les erreurs de fenêtre d'horaires ne lancent pas : flag window. */
     fun verifierPlan(
         flat: Double, flon: Double, tlat: Double, tlon: Double,
-        dateIso: String, heure: String
+        dateIso: String, heure: String,
+        zone: ZoneId = ZoneId.systemDefault()
     ): VerifPlan = try {
-        val off = offsetDz()
+        val off = offsetPour(zone, dateIso)
         val t = URLEncoder.encode("${dateIso}T${heure}:00$off", "UTF-8")
         val raw = httpGet(
             "https://api.transitous.org/api/v6/plan?fromPlace=$flat,$flon&toPlace=$tlat,$tlon&time=$t"
@@ -85,12 +86,31 @@ object Trajets {
         else VerifPlan(false, -1, null)
     }
 
-    private fun offsetDz(): String {
-        val offSec = Instant.now().atZone(ZoneId.systemDefault()).offset.totalSeconds
+    /** Offset ISO ±HH:MM d'un offset de fuseau. */
+    private fun formatOffset(offSec: Int): String {
         val sign = if (offSec >= 0) "+" else "-"
         val abs = Math.abs(offSec)
         return "$sign%02d:%02d".format(abs / 3600, (abs % 3600) / 60)
     }
+
+    /** Offset de la zone de l'APPAREIL (repli pays inconnu). */
+    private fun offsetDz(): String =
+        formatOffset(Instant.now().atZone(ZoneId.systemDefault()).offset.totalSeconds)
+
+    /** Offset ISO ±HH:MM de la zone de DÉPART du voyage à la date donnée :
+     *  MOTIS interprète `time` avec cet offset. Utiliser l'offset de l'appareil
+     *  (Paris) pour un séjour Tokyo décale la requête de plusieurs heures —
+     *  bug « heure de départ 6h00 → premiers itinéraires seulement à 7h15 ».
+     *  Conscient de l'heure d'été (offset pris à midi solaire de la date). */
+    fun offsetPour(zone: ZoneId, dateIso: String): String = formatOffset(
+        try {
+            java.time.ZonedDateTime
+                .of(java.time.LocalDate.parse(dateIso), java.time.LocalTime.of(12, 0), zone)
+                .offset.totalSeconds
+        } catch (e: Exception) {
+            0
+        }
+    )
 
     private fun queryMotis(flat: Double, flon: Double, tlat: Double, tlon: Double, time: String): JSONObject {
         val t = URLEncoder.encode(time, "UTF-8")
@@ -362,9 +382,9 @@ object Trajets {
     /** Décale une heure HH:mm de `min` minutes. */
     fun hhmmAdd(base: String, min: Int): String = minToHhmm((hhmmToMin(base) ?: 0) + min)
 
-    private fun hhmm(iso: String?): String =
+    private fun hhmm(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String =
         if (iso.isNullOrEmpty()) "" else try {
-            Instant.parse(iso).atZone(ZoneId.systemDefault())
+            Instant.parse(iso).atZone(zone)
                 .format(DateTimeFormatter.ofPattern("HH:mm"))
         } catch (e: Exception) {
             ""
@@ -383,7 +403,9 @@ object Trajets {
     )
 
     /** Convertit la réponse brute MOTIS en liste d'itinéraires structurés. */
-    fun parseItineraires(json: String): List<ItineraireTrajet> {
+    fun parseItineraires(
+        json: String, zone: ZoneId = ZoneId.systemDefault()
+    ): List<ItineraireTrajet> {
         val out = ArrayList<ItineraireTrajet>()
         try {
             val itins = JSONObject(json).getJSONArray("itineraries")
@@ -404,8 +426,8 @@ object Trajets {
                             de = f.optString("name", ""),
                             a = t.optString("name", ""),
                             dureeMin = leg.optDouble("duration", 0.0).toInt() / 60,
-                            debut = hhmm(leg.optString("startTime")),
-                            fin = hhmm(leg.optString("endTime")),
+                            debut = hhmm(leg.optString("startTime"), zone),
+                            fin = hhmm(leg.optString("endTime"), zone),
                             direction = leg.optString("headsign", ""),
                             operateur = leg.optString("agencyName", ""),
                             codeDe = f.optString("stopCode", ""),
@@ -417,8 +439,8 @@ object Trajets {
                 out.add(
                     ItineraireTrajet(
                         dureeMin = it.optDouble("duration", 0.0).toInt() / 60,
-                        depart = hhmm(it.optString("startTime")),
-                        arrivee = hhmm(it.optString("endTime")),
+                        depart = hhmm(it.optString("startTime"), zone),
+                        arrivee = hhmm(it.optString("endTime"), zone),
                         transfers = it.optInt("transfers", 0),
                         legs = legs
                     )
@@ -584,9 +606,10 @@ object Trajets {
     fun jsonPied(
         dateIso: String, debut: String, min: Int,
         fromLabel: String, toLabel: String,
-        geo: List<DoubleArray> = emptyList()
+        geo: List<DoubleArray> = emptyList(),
+        zone: ZoneId = ZoneId.systemDefault()
     ): String {
-        val off = offsetDz()
+        val off = offsetPour(zone, dateIso)
         val fin = hhmmAdd(debut, min)
         val isoDebut = "${dateIso}T${debut}:00$off"
         val isoFin = "${dateIso}T${fin}:00$off"
@@ -639,10 +662,11 @@ object Trajets {
         flat: Double, flon: Double, tlat: Double, tlon: Double,
         dateIso: String,
         departSouhaitee: String?,
-        arriveeSouhaitee: String?
+        arriveeSouhaitee: String?,
+        zone: ZoneId = ZoneId.systemDefault()
     ): Pair<String?, String?> {
         return try {
-            val offset = offsetDz()
+            val offset = offsetPour(zone, dateIso)
             DebugLog.i("TRAJETS", "plan transports $flat,$flon → $tlat,$tlon · date=$dateIso · " +
                 "depart=$departSouhaitee arrivee=$arriveeSouhaitee")
 

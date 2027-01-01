@@ -166,6 +166,38 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/ligneTrajet"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_label_fab"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="Trajet"
+                android:textColor="@android:color/white"
+                android:textSize="14sp" />
+
+            <com.google.android.material.floatingactionbutton.FloatingActionButton
+                android:id="@+id/btnTrajet"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clickable="false"
+                android:contentDescription="Trajet entre les points"
+                android:src="@drawable/ic_trajet"
+                app:backgroundTint="?attr/colorPrimary"
+                app:tint="@android:color/white" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/ligneMaps"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -213,7 +245,7 @@
                 android:paddingEnd="12dp"
                 android:paddingTop="6dp"
                 android:paddingBottom="6dp"
-                android:text="étape"
+                android:text="Ajouter une étape"
                 android:textColor="@android:color/white"
                 android:textSize="14sp" />
 

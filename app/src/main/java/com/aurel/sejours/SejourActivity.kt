@@ -255,7 +255,10 @@ class SejourActivity : AppCompatActivity() {
                     val arr = t.getJSONArray(1)
                     val heure = t.getString(2)
                     val v = try {
-                        Trajets.verifierPlan(de.getDouble(0), de.getDouble(1), arr.getDouble(0), arr.getDouble(1), date, heure)
+                        Trajets.verifierPlan(
+                            de.getDouble(0), de.getDouble(1), arr.getDouble(0), arr.getDouble(1),
+                            date, heure, com.aurel.sejours.data.ListePays.zoneDe(sejour.pays)
+                        )
                     } catch (e: Exception) {
                         continue
                     }

@@ -159,6 +159,12 @@ class JourneeActivity : AppCompatActivity() {
             binding.fabMenu.visibility = View.GONE
             ouvrirGoogleMaps()
         }
+        // « Trajet entre les points » : déplacé du menu overflow vers le menu
+        // FAB (position 2), libellé court « Trajet » (spec utilisateur).
+        binding.ligneTrajet.setOnClickListener {
+            binding.fabMenu.visibility = View.GONE
+            ouvrirTrajets()
+        }
         // Galerie photo : visible seulement si au moins une étape a des photos
         // (visibilité gérée par majBoutonPhotos, logique partagée PhotosJourUi).
         binding.lignePhotos.setOnClickListener {
@@ -182,10 +188,6 @@ class JourneeActivity : AppCompatActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when (item.itemId) {
-            R.id.action_trajets -> {
-                ouvrirTrajets()
-                true
-            }
             R.id.action_segments_marche -> {
                 segmentsMarcheVisibles = !segmentsMarcheVisibles
                 item.setTitle(titreSegmentsMarche())
@@ -323,8 +325,18 @@ class JourneeActivity : AppCompatActivity() {
     }
 
     /** Délègue le dialogue « Trajet entre deux points » à [DialogueTrajets]. */
+    private var dialogueTrajets: DialogueTrajets? = null
+
+    /** Au CHOIX d'un trajet dans la fenêtre de sélection (résultat positif),
+     *  la modal de recherche de trajet se ferme. */
+    private val pickerLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { r ->
+        if (r.resultCode == RESULT_OK) dialogueTrajets?.fermer()
+    }
+
     private fun ouvrirTrajets() {
-        DialogueTrajets(
+        dialogueTrajets = DialogueTrajets(
             activity = this,
             db = db,
             sejourId = sejourId,
@@ -332,8 +344,12 @@ class JourneeActivity : AppCompatActivity() {
             dateJournee = journee.date,
             etapes = etapes,
             estTrajet = ::estTrajet,
-            surFermeture = { refresh() }
-        ).ouvrir()
+            lancerPicker = { i -> pickerLauncher.launch(i) },
+            surFermeture = {
+                dialogueTrajets = null
+                refresh()
+            }
+        ).also { it.ouvrir() }
     }
 
     private fun toast(msg: String) =
