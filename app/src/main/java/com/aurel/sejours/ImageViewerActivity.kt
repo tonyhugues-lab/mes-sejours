@@ -1,6 +1,7 @@
 package com.aurel.sejours
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -55,7 +56,9 @@ class ImageViewerActivity : AppCompatActivity() {
 
     // Un seul snap helper, partagé entre l'attache au slider et la
     // résolution de la page snapée (même calcul, même instance).
-    private val snapHelper = LinearSnapHelper()
+    // Borne à ±1 page par geste : un slide, même violent, ne saute jamais
+    // plusieurs photos.
+    private val snapHelper = PageSnapHelper { indexCourant }
 
     // Format simple « jj/mm/aaaa hh:mm », fuseau de l'appareil.
     private val formateurDate = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
@@ -87,7 +90,7 @@ class ImageViewerActivity : AppCompatActivity() {
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
 
         // --- Le slider : une page pleine écran par photo ----------------------
-        slider = RecyclerView(this).apply {
+        slider = SliderRecyclerView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -248,5 +251,38 @@ class ImageViewerActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_PATH = "path"
+    }
+}
+
+/**
+ * Slider horizontal de la visionneuse : bride la vélocité de fling pour
+ * qu'un slide même violent ne puisse faire défiler plus qu'une page
+ * (le [PageSnapHelper] borne ensuite la cible snapée à ±1 page).
+ */
+class SliderRecyclerView(context: Context) : RecyclerView(context) {
+    override fun fling(velocityX: Int, velocityY: Int): Boolean {
+        return super.fling(velocityX.coerceIn(-V_MAX_FLING, V_MAX_FLING), velocityY)
+    }
+
+    private companion object {
+        /** Vélocité calibrée : ≈ une page avec le snap helper. */
+        const val V_MAX_FLING = 4000
+    }
+}
+
+/**
+ * Snap helper limité à une page par geste : quelle que soit la vélocité du
+ * fling ou la distance du glisser, la page cible ne dépasse jamais ±1 par
+ * rapport à la page courante (clamp aux extrémités naturel du snap).
+ */
+class PageSnapHelper(private val pageCourante: () -> Int) : LinearSnapHelper() {
+    override fun findTargetSnapPosition(
+        layoutManager: RecyclerView.LayoutManager,
+        velocityX: Int,
+        velocityY: Int
+    ): Int {
+        val cible = super.findTargetSnapPosition(layoutManager, velocityX, velocityY)
+        val courante = pageCourante()
+        return cible.coerceIn(courante - 1, courante + 1)
     }
 }
