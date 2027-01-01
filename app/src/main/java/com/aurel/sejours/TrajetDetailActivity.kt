@@ -137,16 +137,30 @@ class TrajetDetailActivity : AppCompatActivity() {
             hotel != null && proche(g, GeoPoint(hotel.lat!!, hotel.lon!!))
 
         /** Ajoute les marqueurs d'une extrémité avec leur bulle d'info :
-         *  icône de carte + nom réel de l'étape (ou de l'hôtel) — maquette
-         *  validée 01/2027 ; repli « Étape n°X » sans étape reconnue. */
-        fun ajouterExtremites(g: GeoPoint, numDefaut: Int? = null, role: String = "") {
+         *  icône de carte + nom réel (étape coordonnée, sinon libellé du trajet
+         *  saved « depart »/« arrivee ») + horaires — maquette validée 01/2027.
+         *  Les extrémités sont des arrêts MOTIS : le rapprochement par distance
+         *  échoue souvent, d'où le libellé du trajet en second recours. */
+        fun ajouterExtremites(
+            g: GeoPoint, numDefaut: Int? = null, role: String = "",
+            labelDefaut: String = "", snipDefaut: String = ""
+        ) {
             val num = numeroEtape(g) ?: numDefaut
             val h = estHotel(g)
             val st = etapeProche(g)
             val icone: android.graphics.drawable.Drawable =
                 if (h) Icons.hotel(map.context) else Icons.numero(map.context, num ?: 1)
-            val titre = if (h) (hotel?.nom ?: "Hôtel") else (st?.lieu ?: "Étape n°${num ?: 1}")
-            val snip = if (h) role else horairesEtape(st)
+            val titre = when {
+                h -> hotel?.nom ?: "Hôtel"
+                st?.lieu != null -> st.lieu
+                labelDefaut.isNotBlank() -> labelDefaut
+                else -> "Étape n°${num ?: 1}"
+            }
+            val snip = when {
+                h -> role
+                st != null -> horairesEtape(st)
+                else -> snipDefaut
+            }
             map.overlays.addAll(
                 MiniCarte.marqueursExtremite(map, g, num, h).map { m ->
                     MiniCarte.iconeBulle(map, m, icone)
@@ -203,9 +217,34 @@ class TrajetDetailActivity : AppCompatActivity() {
             map.overlays.addAll(marqueurs) // au-dessus des polylignes
 
             // Départ : icône correspondant à la carte journée (hôtel, numéro d'étape).
-            debut?.let { d -> ajouterExtremites(d, role = "Départ du trajet") }
-            // Arrivée : numéro d'étape (ou dernier leg) + icône hôtel le cas échéant.
-            fin?.let { f -> ajouterExtremites(f, jl.length(), role = "Arrivée du trajet") }
+            // Nom de la bulle = étape reconnue, sinon libellé « depart » du trajet
+            // saved ; horaires = premier leg. Même règle à l'arrivée (dernier leg).
+            debut?.let { d ->
+                ajouterExtremites(
+                    d, role = "Départ du trajet",
+                    labelDefaut = j?.optString("depart") ?: "",
+                    snipDefaut = if (jl.length() > 0)
+                        try {
+                            jl.getJSONObject(0).optString("debut")
+                        } catch (e: Exception) {
+                            ""
+                        }
+                    else ""
+                )
+            }
+            fin?.let { f ->
+                ajouterExtremites(
+                    f, jl.length(), role = "Arrivée du trajet",
+                    labelDefaut = j?.optString("arrivee") ?: "",
+                    snipDefaut = if (jl.length() > 0)
+                        try {
+                            jl.getJSONObject(jl.length() - 1).optString("fin")
+                        } catch (e: Exception) {
+                            ""
+                        }
+                    else ""
+                )
+            }
             if (all.size >= 2) MiniCarte.zoomApresMesure(map, all)
             return
         }
