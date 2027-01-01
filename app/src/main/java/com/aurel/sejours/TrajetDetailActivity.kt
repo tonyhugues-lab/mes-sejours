@@ -31,6 +31,11 @@ class TrajetDetailActivity : AppCompatActivity() {
     private lateinit var binding: ActivityTrajetDetailBinding
     private var etapeId: Long = -1
 
+    // Point de départ de chaque leg + marqueur correspondant : le clic sur une
+    // ligne du billet centre la carte sur ce point et ouvre la bulle du marqueur.
+    private val pointsParLeg = ArrayList<GeoPoint>()
+    private val marqueursParLeg = HashMap<Int, Marker>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityTrajetDetailBinding.inflate(layoutInflater)
@@ -73,7 +78,11 @@ class TrajetDetailActivity : AppCompatActivity() {
                 binding.container.addView(note(e.description, 13f, false, 0xFF8D6E63.toInt()))
             }
         } else {
-            binding.container.addView(BilletViews.construire(this, json, numeros = true))
+            binding.container.addView(
+                BilletViews.construire(this, json, numeros = true, surLigne = { i ->
+                    selectionnerLeg(i)
+                })
+            )
         }
         dessinerCarte(e, json)
     }
@@ -144,7 +153,7 @@ class TrajetDetailActivity : AppCompatActivity() {
         fun ajouterExtremites(
             g: GeoPoint, numDefaut: Int? = null, role: String = "",
             labelDefaut: String = "", snipDefaut: String = ""
-        ) {
+        ): List<Marker> {
             val num = numeroEtape(g) ?: numDefaut
             val h = estHotel(g)
             val st = etapeProche(g)
@@ -161,13 +170,13 @@ class TrajetDetailActivity : AppCompatActivity() {
                 st != null -> horairesEtape(st)
                 else -> snipDefaut
             }
-            map.overlays.addAll(
-                MiniCarte.marqueursExtremite(map, g, num, h).map { m ->
-                    MiniCarte.iconeBulle(map, m, icone)
-                    m.snippet = snip
-                    MiniCarte.avecBulle(map, m, titre)
-                }
-            )
+            val ms = MiniCarte.marqueursExtremite(map, g, num, h).map { m ->
+                MiniCarte.iconeBulle(map, m, icone)
+                m.snippet = snip
+                MiniCarte.avecBulle(map, m, titre)
+            }
+            map.overlays.addAll(ms)
+            return ms
         }
 
         // Nouveau format : géométries par leg → tracé par mode + numéros.
@@ -183,6 +192,9 @@ class TrajetDetailActivity : AppCompatActivity() {
                     (0 until jp.length()).map { k -> pt(jp.getJSONArray(k)) }
                 } else emptyList())
             }
+            pointsParLeg.clear()
+            marqueursParLeg.clear()
+            for (pts in ptsLegs) pointsParLeg.add(pts.firstOrNull() ?: GeoPoint(0.0, 0.0))
             val debut = ptsLegs.firstOrNull { it.isNotEmpty() }?.first()
             val fin = ptsLegs.lastOrNull { it.isNotEmpty() }?.last()
 
@@ -230,6 +242,7 @@ class TrajetDetailActivity : AppCompatActivity() {
                 val m = MiniCarte.pastilleNumero(map, p, num)
                 MiniCarte.iconeBulle(map, m, Icons.numero(map.context, num))
                 m.snippet = if (st != null) horairesEtape(st) else horaireLeg
+                marqueursParLeg[i] = m
                 marqueurs.add(MiniCarte.avecBulle(map, m, nom))
             }
             map.overlays.addAll(marqueurs) // au-dessus des polylignes
@@ -238,7 +251,7 @@ class TrajetDetailActivity : AppCompatActivity() {
             // Nom de la bulle = étape reconnue, sinon libellé « depart » du trajet
             // saved ; horaires = premier leg. Même règle à l'arrivée (dernier leg).
             debut?.let { d ->
-                ajouterExtremites(
+                val ms = ajouterExtremites(
                     d, role = "Départ du trajet",
                     labelDefaut = j?.optString("depart") ?: "",
                     snipDefaut = if (jl.length() > 0)
@@ -249,6 +262,9 @@ class TrajetDetailActivity : AppCompatActivity() {
                         }
                     else ""
                 )
+                // La ligne 1 du billet part du point de départ : pas de pastille
+                // intermédiaire ici, le marqueur d'extrémité porte la sélection.
+                if (jl.length() > 0) ms.firstOrNull()?.let { marqueursParLeg[0] = it }
             }
             fin?.let { f ->
                 ajouterExtremites(
@@ -325,6 +341,16 @@ class TrajetDetailActivity : AppCompatActivity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /** Clic sur une ligne du billet : centre la carte sur le point de départ
+     *  du leg et ouvre la bulle du marqueur correspondant (« sélection »). */
+    private fun selectionnerLeg(i: Int) {
+        val p = pointsParLeg.getOrNull(i) ?: return
+        if (p.latitude == 0.0 && p.longitude == 0.0) return
+        val map = binding.map
+        map.controller.animateTo(p, map.zoomLevelDouble, 450L)
+        marqueursParLeg[i]?.showInfoWindow()
+    }
 
     // ------------------------------------------- plein écran de la carte
 

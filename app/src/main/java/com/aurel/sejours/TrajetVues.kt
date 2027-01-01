@@ -101,24 +101,28 @@ object BilletViews {
 
     /** Construit le billet (maquette 3) à partir d'un trajet_json.
      *  `numeros` : ajoute le numéro de leg entre l'icône et le texte de chaque
-     *  ligne (écran détail uniquement ; la fenêtre de choix reste sans). */
+     *  ligne (écran détail uniquement ; la fenêtre de choix reste sans).
+     *  `surLigne` : clic sur une ligne de leg (index du leg) — écran détail
+     *  uniquement (sélection du marqueur + centrage carte). */
     fun construire(
         context: Context, j: JSONObject, footer: Boolean = true,
-        numeros: Boolean = false
+        numeros: Boolean = false,
+        surLigne: ((Int) -> Unit)? = null
     ): LinearLayout {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.bg_ticket)
             setPadding(dp(context, 18), dp(context, 16), dp(context, 18), dp(context, 14))
         }
-        card.addView(contenu(context, j, footer, numeros))
+        card.addView(contenu(context, j, footer, numeros, surLigne))
         return card
     }
 
     /** Contenu du billet sans son décor de carte (réutilisé par le choix des trajets). */
     fun contenu(
         context: Context, j: JSONObject, footer: Boolean = true,
-        numeros: Boolean = false
+        numeros: Boolean = false,
+        surLigne: ((Int) -> Unit)? = null
     ): LinearLayout {
         val dureeMin = j.optInt("dureeMin", 0)
         val depart = j.optString("depart", "")
@@ -210,7 +214,21 @@ object BilletViews {
             if (i > 0) col.addView(separateur(context))
 
             val bloc = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-            bloc.addView(ligneTrajet(context, mode, txt, horaires, if (numeros) i + 1 else null))
+            val row = ligneTrajet(context, mode, txt, horaires, if (numeros) i + 1 else null)
+            if (surLigne != null) {
+                // Ligne cliquable : sélection du marqueur du leg + centrage carte.
+                row.isClickable = true
+                // L'attr doit être résolu via le thème : passer android.R.attr.*
+                // directement à getDrawable lève Resources$NotFoundException.
+                val tv = context.theme.obtainStyledAttributes(
+                    intArrayOf(android.R.attr.selectableItemBackground)
+                )
+                val rid = tv.getResourceId(0, 0)
+                tv.recycle()
+                if (rid != 0) row.foreground = context.getDrawable(rid)
+                row.setOnClickListener { surLigne(i) }
+            }
+            bloc.addView(row)
 
             // Ligne de traduction (si le texte est en japonais).
             val tvTrad = note(context, "", 11.5f, false, 0xFF6D4C41.toInt(), top = 2)
