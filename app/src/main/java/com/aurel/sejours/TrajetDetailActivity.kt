@@ -220,8 +220,13 @@ class TrajetDetailActivity : AppCompatActivity() {
                     listOf(leg.optString("debut"), leg.optString("fin"))
                         .filter { it.isNotEmpty() }.distinct().joinToString(" → ")
                 } else ""
+                // Nom de la bulle en français comme la ligne du billet : « Marche »
+                // pour un leg à pied, nom de l'arrêt sinon (étape reconnue d'abord).
+                val modeLeg = leg?.optString("mode").orEmpty()
+                val deLeg = leg?.optString("de").orEmpty()
                 val nom = st?.lieu
-                    ?: leg?.optString("de").orEmpty().ifBlank { "Étape n°$num" }
+                    ?: if (modeLeg == "WALK") "Marche"
+                    else deLeg.ifBlank { "Étape n°$num" }
                 val m = MiniCarte.pastilleNumero(map, p, num)
                 MiniCarte.iconeBulle(map, m, Icons.numero(map.context, num))
                 m.snippet = if (st != null) horairesEtape(st) else horaireLeg
