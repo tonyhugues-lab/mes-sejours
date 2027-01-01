@@ -2,7 +2,6 @@ package com.aurel.sejours
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.Menu
@@ -22,6 +21,7 @@ import com.aurel.sejours.databinding.ItemEtapeBinding
 import com.aurel.sejours.databinding.ItemEtapeTrajetBinding
 import com.aurel.sejours.util.Dates
 import com.aurel.sejours.util.DistancesPied
+import com.aurel.sejours.util.PhotosJourUi
 import com.aurel.sejours.util.decoderEchantillonne
 import com.aurel.sejours.util.encodeTrame
 import com.aurel.sejours.util.estVolDOiseau
@@ -69,22 +69,10 @@ class JourneeActivity : AppCompatActivity() {
     // Bascule « Afficher trajets à pied » (menu ⋮) : mémoire par instance,
     // défaut OFF à chaque ouverture. Jamais persistée.
     private var segmentsMarcheVisibles = false
-    private val demandePermPhotos = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { accorde ->
-        if (accorde && Build.VERSION.SDK_INT >= 29 && !Galerie.locationAccordee(this)) {
-            demandePermLocation.launch(Galerie.PERM_LOCATION)
-        } else if (accorde) {
-            chargerPhotos()
-        }
-    }
-
-    // Android 10+ redige le GPS EXIF des photos sans ACCESS_MEDIA_LOCATION.
-    private val demandePermLocation = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { accorde ->
-        if (accorde) chargerPhotos()
-    }
+    // Permissions galerie photo (lecture des images, puis GPS EXIF Android 10+) :
+    // flow partagé avec PhotosJourneeActivity via DemandeurPhotosGalerie. Un refus
+    // ne déclenche rien : la galerie reste vide (comportement existant).
+    private val demandeurPhotos = DemandeurPhotosGalerie(this) { chargerPhotos() }
 
     // Retour depuis « Nouvelle étape » : la carte recadre pour inclure le
     // point ajouté (au retour d'une modification, le zoom est conservé).
@@ -112,10 +100,7 @@ class JourneeActivity : AppCompatActivity() {
         adapter = EtapeAdapter()
         binding.rvEtapes.layoutManager = LinearLayoutManager(this)
         binding.rvEtapes.adapter = adapter
-        if (!Galerie.permissionAccordee(this)) demandePermPhotos.launch(Galerie.permission(this))
-        else if (Build.VERSION.SDK_INT >= 29 && !Galerie.locationAccordee(this)) {
-            demandePermLocation.launch(Galerie.PERM_LOCATION)
-        }
+        demandeurPhotos.demarrer()
 
         // En scrollant la liste, la couverture remonte pour laisser la carte en haut.
         binding.rvEtapes.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -158,6 +143,15 @@ class JourneeActivity : AppCompatActivity() {
         binding.btnGoogleMap.setOnClickListener {
             binding.fabMenu.visibility = View.GONE
             ouvrirGoogleMaps()
+        }
+        // Galerie photo : visible seulement si au moins une étape a des photos
+        // (visibilité gérée par majBoutonPhotos, logique partagée PhotosJourUi).
+        binding.btnPhotos.setOnClickListener {
+            binding.fabMenu.visibility = View.GONE
+            val i = Intent(this, PhotosJourneeActivity::class.java)
+            i.putExtra(PhotosJourneeActivity.EXTRA_JOURNEE_ID, journeeId)
+            i.putExtra(PhotosJourneeActivity.EXTRA_SEJOUR_ID, sejourId)
+            startActivity(i)
         }
     }
 
@@ -223,7 +217,20 @@ class JourneeActivity : AppCompatActivity() {
     }
 
     private fun chargerPhotos() {
+        // journee n'est chargé qu'en refresh() : un appel du demandeur avant
+        // (permissions déjà accordées au onCreate) est sans effet — refresh()
+        // rechargera de toute façon.
+        if (!::journee.isInitialized) return
         photosJour = Galerie.photosDuJour(this, journee.date)
+        majBoutonPhotos()
+    }
+
+    /** Le bouton photo du menu FAB ne s'affiche que si au moins une étape de
+     *  la journée a des photos (logique partagée avec la galerie, PhotosJourUi). */
+    private fun majBoutonPhotos() {
+        val groupes = PhotosJourUi.grouperParEtape(etapes, photosJour)
+        binding.btnPhotos.visibility =
+            if (PhotosJourUi.boutonPhotosVisible(groupes)) View.VISIBLE else View.GONE
     }
 
     private fun refresh() {
@@ -255,6 +262,7 @@ class JourneeActivity : AppCompatActivity() {
         adapter.notifyDataSetChanged()
         binding.emptyEtapes.visibility = if (etapes.isEmpty()) View.VISIBLE else View.GONE
         carte.majMarqueurs(journee, etapes)
+        majBoutonPhotos()
     }
 
     private fun majCouverture() {

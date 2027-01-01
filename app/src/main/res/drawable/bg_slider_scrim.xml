@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dégradé sombre sous le nom d'étape du slider de la galerie journalière
+     (maquette validée : transparent en haut, noir à 65 % en bas). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="270"
+        android:startColor="#00000000"
+        android:endColor="#A6000000"
+        android:type="linear" />
+</shape>

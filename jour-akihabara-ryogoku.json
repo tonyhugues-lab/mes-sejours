@@ -1,0 +1,145 @@
+{
+  "type": "mes-sejours",
+  "version": 1,
+  "sejour_cible": "Japon",
+  "sejour": {
+    "nom": "Japon",
+    "pays": "Japon",
+    "journees": [
+      {
+        "date": "2027-05-10",
+        "nom": "Ikebukuro + Sumo à Ryōgoku + Akihabara",
+        "etapes": [
+          {
+            "heure": "08:00",
+            "lieu": "Départ de l'appartement",
+            "description": "Départ depuis Wakamatsu-kawada. Petite marche jusqu'au temple Hōrin-ji. Objectif : arriver vers 08 h 20."
+          },
+          {
+            "heure": "08:20",
+            "heure_fin": "09:30",
+            "lieu": "Trajet Hōrin-ji (法輪寺)",
+            "description": "08 h 20–09 h – Le temple Hōrin-ji, situé à Waseda, dans l'arrondissement de Shinjuku à Tokyo. C’est un temple bouddhiste Nichiren (fondé à Ichigaya en 1606 et transféré à son emplacement actuel en 1662). Il est célèbre pour son « Hana-te-shu » (eau pour le lavage des mains aux fleurs) qui est changée chaque semaine par le grand prêtre, ainsi que pour ses nombreux découpages de papier et ses goshuin (tampons) translucides. Découverte du temple et des lieux. Vous y trouverez la porte principale, le hall principal, la statue de Nichiren et une petite statue de Tamiya Inari. La visite dure généralement entre 20 et 30 minutes. Le site est très fréquenté les jours fériés et aux heures de pointe. Il est donc conseillé d’apporter une pochette transparente pour protéger votre goshuin (tampon du temple) découpé dans du papier. À partir de 09 h : compositions florales (hanachōzu), photos. Passage au bureau pour récupérer ton goshuin. On garde bien 09 h comme repère pour les fleurs et le goshuin, afin de ne pas risquer de les manquer. Départ vers 09 h 30.",
+            "lat": 35.707288,
+            "lon": 139.71889
+          },
+          {
+            "heure": "10:00",
+            "heure_fin": "12:30",
+            "lieu": "Ikebukuro – Sunshine City",
+            "description": "Ikebukuro est un grand quartier animé du nord de Tokyo (arrondissement de Toshima), connu pour mélanger centres commerciaux géants et culture anime/manga. Sunshine City est une véritable « ville dans la ville » à Ikebukuro, regroupant sur plusieurs bâtiments reliés un observatoire (sunshine 60, au 60ème étage), un aquarium (sur le toit au 10éme étage) , des boutiques pop culture et deux centres commerciaux (alpa et ALTA) Les incontournables : alpa (2e étage) : le Pokémon Center MEGA TOKYO Pokémon. 10h-20h World Import Mart (3e étage) : le Bandai Namco Cross Store, qui abrite l'immense Gachapon Department Store Ikebukuro Main Branch. Immense espace de machines à capsules, + de 3200 machines.🤩 Petit tour dans Sunshine City pour decouvrir les autres boutiques. On concentre la visite sur ces deux grandes priorités pour ne pas déborder.",
+            "lat": 35.728848,
+            "lon": 139.719546
+          },
+          {
+            "heure": "12:30",
+            "heure_fin": "12:45",
+            "lieu": "Déjeuner rapide",
+            "description": "On mange dans Sunshine City ou juste à côté. Il faut éviter un déjeuner trop long pour garder une marge confortable pour le déplacement."
+          },
+          {
+            "heure": "12:45",
+            "heure_fin": "14:00",
+            "lieu": "Trajet vers Ryōgoku",
+            "description": "Depuis Ikebukuro, rejoindre Ryōgoku en train. L'objectif est d'arriver au Kokugikan vers 14 h. On garde une marge pour trouver l'entrée, découvrir l'ambiance et s'installer. * Depuis Sunchine City marcher 12 minutes jusqu’à la gare d’Ikebukuro. * LigneYamanote (direction Ueno/Tokyo, sens horaire) jusqu’à Akihabara (10 arrêts). * Correspondance à Akihabara. Descendre et prendre la ligne Chūō-Sōbu (direction Chiba) jusqu’à Ryōgoku. Le Kokugikan (stade de sumo) est tout proche de la gare. Pour ton voyage de mai 2027, le tournoi de Tokyo est officiellement programmé du 9 au 23 mai 2027, au Ryōgoku Kokugikan Tu souhaitais consacrer au moins deux heures aux combats et idéalement rester jusqu'à 18 h. Nous garderons donc cette préférence pour construire le programme définitif. Il faudra réserver les billets dès leur mise en vente : pour ce tournoi, la date annoncée est le 10 avril 2027. https://www.buysumotickets.com/"
+          },
+          {
+            "heure": "14:00",
+            "heure_fin": "18:00",
+            "lieu": "Le tournoi de sumo : priorité de l'après-midi",
+            "description": "Tu souhaitais consacrer au moins deux heures aux combats et idéalement rester jusqu'à 18 h. Nous garderons donc cette préférence pour construire le programme définitif. Il faudra réserver les billets dès leur mise en vente : pour ce tournoi, la date annoncée est le 10 avril 2027. https://www.buysumotickets.com/",
+            "lat": 35.696876,
+            "lon": 139.793457
+          },
+          {
+            "heure": "18:00",
+            "heure_fin": "18:30",
+            "lieu": "Trajet vers Akihabara",
+            "description": "Petit déplacement en train depuis Ryōgoku."
+          },
+          {
+            "heure": "18:30",
+            "heure_fin": "21:00",
+            "lieu": "Akihabara by night",
+            "description": "Akihabara, qu'on appelle aussi Akiba, est le quartier de Tokyo consacré aux jeux vidéo, aux mangas, aux animés, aux figurines et à l'électronique. C'est un quartier très particulier, avec des immeubles remplis de boutiques sur plusieurs étages, des enseignes lumineuses et des salles d'arcade. Étape 1 — Electric Town Durée indicative : 30 à 45 minutes pour découvrir le quartier. En sortant de la gare JR d'Akihabara par la sortie Electric Town, tu arrives directement dans le secteur le plus animé. Tu pourras découvrir les grandes enseignes et les façades couvertes de publicités. Te promener dans la rue principale, Chūō-dōri. Repérer les boutiques de jeux vidéo, de mangas et de figurines. Entrer dans quelques magasins qui t'attirent. Le quartier se visite principalement à pied. Les boutiques sont souvent réparties sur plusieurs étages, donc il faut prévoir du temps pour les explorer. Mon conseil : ne te contente pas de regarder les vitrines. Certaines boutiques sont assez discrètes depuis la rue, mais cachent plusieurs étages de marchandises. Étape 2 — Radio Kaikan Durée indicative : 45 minutes à 1 heure. C'est un grand immeuble commercial situé juste à côté de la gare. Tu y trouveras notamment : Des figurines de personnages de mangas et d'animés. Des produits dérivés. Des objets de collection. Des boutiques spécialisées dans différents univers japonais. C'est un endroit intéressant même si tu ne connais pas tous les personnages : tu peux découvrir les objets, les figurines et les produits qui passionnent les collectionneurs japonais. Et attention, certains magasins proposent des objets d'occasion ou de collection qui peuvent être difficiles à trouver ailleurs. À retenir : Radio Kaikan est une bonne première visite, car il se trouve tout près de la gare. Étape 3 — Super Potato : le paradis des jeux vidéo rétro Durée indicative : 30 à 45 minutes. C'est une boutique emblématique d'Akihabara, consacrée aux jeux vidéo anciens. Tu peux y découvrir : Des consoles Nintendo anciennes. Des jeux vidéo rétro. Des jeux et accessoires d'époque. Des consoles Sega, PlayStation et Nintendo 64. Un espace d'arcade rétro. Le magasin est notamment connu pour ses jeux anciens et son ambiance nostalgique. Même si tu n'es pas une grande joueuse, je trouve que ça vaut le détour pour découvrir une facette particulière de la culture japonaise. Et si tu aimes les objets anciens ou les boutiques insolites, tu pourrais bien y passer plus de temps que prévu ! Étape 4 — Les salles d'arcade japonaises Durée indicative : 30 minutes à 1 heure. Akihabara possède de grandes salles de jeux réparties sur plusieurs étages. Tu peux notamment y trouver : Des machines à pince pour attraper des peluches et des figurines. Des jeux de rythme. Des jeux de combat. Des jeux vidéo japonais. Des machines rétro. Tu n'es pas obligée de jouer longtemps : entrer dans une salle et monter quelques étages suffit déjà pour découvrir cette ambiance. Et si tu veux tenter une machine à pince, prévois quelques pièces de 100 yens ! Priorité aux boutiques qui ferment tôt, certaines ferment autour de 20 h. On commence donc par les magasins qui t'intéressent le plus, puis on profite des rues illuminées. Étape 5 — Le sanctuaire Kanda Myōjin Durée indicative : 30 à 45 minutes, trajet à pied compris selon ton rythme. Nous pouvons intégrer un sanctuaire traditionnel à notre soirée consacrée à la culture populaire. Ouvert de 9h-18h (goshuin), 24/24. Le sanctuaire Kanda Myōjin possède une histoire de près de 1 300 ans (fondé en 730) Il est particulièrement intéressant parce qu'il associe traditions japonaises et culture moderne en mêlant histoire Edo, prières pour la prospérité et clin d'œil assumé à la pop Sa proximité avec Akihabara lui vaut notamment d'être fréquenté par des amateurs de mangas et d'animés. - Découvrir son architecture traditionnelle. - Observer les bâtiments et les portes du sanctuaire. - Acheter éventuellement un omamori, une amulette japonaise. Te renseigner sur les goshuin, les calligraphies commémoratives que l'on peut recueillir dans les sanctuaires. Le sanctuaire propose aussi des amulettes destinées à protéger les appareils électroniques. Un clin d'œil amusant dans ce quartier !",
+            "lat": 35.698518,
+            "lon": 139.775484
+          },
+          {
+            "heure": "21:00",
+            "lieu": "Retour à l'appartement",
+            "description": "Depuis Akihabara, prendre la JR Yamanote ou Keihin-Tōhoku jusqu'à Okachimachi (une station). Marcher environ 150 m jusqu'à Ueno-okachimachi. Prendre la ligne Ōedo, direction Tochōmae. Descendre à Wakamatsu-kawada. Terminer à pied jusqu'à l'appartement.Shinjuku Tokyo Apartment – Near Wakamatsu-kawada Station 36-15 Wakamatsu-cho / Shinjuku-ku, Tokyo 〒162-0056 Japan"
+          }
+        ]
+      }
+    ]
+  },
+  "journees": [
+    {
+      "date": "2027-05-10",
+      "nom": "Ikebukuro + Sumo à Ryōgoku + Akihabara",
+      "etapes": [
+        {
+          "heure": "08:00",
+          "lieu": "Départ de l'appartement",
+          "description": "Départ depuis Wakamatsu-kawada. Petite marche jusqu'au temple Hōrin-ji. Objectif : arriver vers 08 h 20."
+        },
+        {
+          "heure": "08:20",
+          "heure_fin": "09:30",
+          "lieu": "Trajet Hōrin-ji (法輪寺)",
+          "description": "08 h 20–09 h – Le temple Hōrin-ji, situé à Waseda, dans l'arrondissement de Shinjuku à Tokyo. C’est un temple bouddhiste Nichiren (fondé à Ichigaya en 1606 et transféré à son emplacement actuel en 1662). Il est célèbre pour son « Hana-te-shu » (eau pour le lavage des mains aux fleurs) qui est changée chaque semaine par le grand prêtre, ainsi que pour ses nombreux découpages de papier et ses goshuin (tampons) translucides. Découverte du temple et des lieux. Vous y trouverez la porte principale, le hall principal, la statue de Nichiren et une petite statue de Tamiya Inari. La visite dure généralement entre 20 et 30 minutes. Le site est très fréquenté les jours fériés et aux heures de pointe. Il est donc conseillé d’apporter une pochette transparente pour protéger votre goshuin (tampon du temple) découpé dans du papier. À partir de 09 h : compositions florales (hanachōzu), photos. Passage au bureau pour récupérer ton goshuin. On garde bien 09 h comme repère pour les fleurs et le goshuin, afin de ne pas risquer de les manquer. Départ vers 09 h 30.",
+          "lat": 35.707288,
+          "lon": 139.71889
+        },
+        {
+          "heure": "10:00",
+          "heure_fin": "12:30",
+          "lieu": "Ikebukuro – Sunshine City",
+          "description": "Ikebukuro est un grand quartier animé du nord de Tokyo (arrondissement de Toshima), connu pour mélanger centres commerciaux géants et culture anime/manga. Sunshine City est une véritable « ville dans la ville » à Ikebukuro, regroupant sur plusieurs bâtiments reliés un observatoire (sunshine 60, au 60ème étage), un aquarium (sur le toit au 10éme étage) , des boutiques pop culture et deux centres commerciaux (alpa et ALTA) Les incontournables : alpa (2e étage) : le Pokémon Center MEGA TOKYO Pokémon. 10h-20h World Import Mart (3e étage) : le Bandai Namco Cross Store, qui abrite l'immense Gachapon Department Store Ikebukuro Main Branch. Immense espace de machines à capsules, + de 3200 machines.🤩 Petit tour dans Sunshine City pour decouvrir les autres boutiques. On concentre la visite sur ces deux grandes priorités pour ne pas déborder.",
+          "lat": 35.728848,
+          "lon": 139.719546
+        },
+        {
+          "heure": "12:30",
+          "heure_fin": "12:45",
+          "lieu": "Déjeuner rapide",
+          "description": "On mange dans Sunshine City ou juste à côté. Il faut éviter un déjeuner trop long pour garder une marge confortable pour le déplacement."
+        },
+        {
+          "heure": "12:45",
+          "heure_fin": "14:00",
+          "lieu": "Trajet vers Ryōgoku",
+          "description": "Depuis Ikebukuro, rejoindre Ryōgoku en train. L'objectif est d'arriver au Kokugikan vers 14 h. On garde une marge pour trouver l'entrée, découvrir l'ambiance et s'installer. * Depuis Sunchine City marcher 12 minutes jusqu’à la gare d’Ikebukuro. * LigneYamanote (direction Ueno/Tokyo, sens horaire) jusqu’à Akihabara (10 arrêts). * Correspondance à Akihabara. Descendre et prendre la ligne Chūō-Sōbu (direction Chiba) jusqu’à Ryōgoku. Le Kokugikan (stade de sumo) est tout proche de la gare. Pour ton voyage de mai 2027, le tournoi de Tokyo est officiellement programmé du 9 au 23 mai 2027, au Ryōgoku Kokugikan Tu souhaitais consacrer au moins deux heures aux combats et idéalement rester jusqu'à 18 h. Nous garderons donc cette préférence pour construire le programme définitif. Il faudra réserver les billets dès leur mise en vente : pour ce tournoi, la date annoncée est le 10 avril 2027. https://www.buysumotickets.com/"
+        },
+        {
+          "heure": "14:00",
+          "heure_fin": "18:00",
+          "lieu": "Le tournoi de sumo : priorité de l'après-midi",
+          "description": "Tu souhaitais consacrer au moins deux heures aux combats et idéalement rester jusqu'à 18 h. Nous garderons donc cette préférence pour construire le programme définitif. Il faudra réserver les billets dès leur mise en vente : pour ce tournoi, la date annoncée est le 10 avril 2027. https://www.buysumotickets.com/",
+          "lat": 35.696876,
+          "lon": 139.793457
+        },
+        {
+          "heure": "18:00",
+          "heure_fin": "18:30",
+          "lieu": "Trajet vers Akihabara",
+          "description": "Petit déplacement en train depuis Ryōgoku."
+        },
+        {
+          "heure": "18:30",
+          "heure_fin": "21:00",
+          "lieu": "Akihabara by night",
+          "description": "Akihabara, qu'on appelle aussi Akiba, est le quartier de Tokyo consacré aux jeux vidéo, aux mangas, aux animés, aux figurines et à l'électronique. C'est un quartier très particulier, avec des immeubles remplis de boutiques sur plusieurs étages, des enseignes lumineuses et des salles d'arcade. Étape 1 — Electric Town Durée indicative : 30 à 45 minutes pour découvrir le quartier. En sortant de la gare JR d'Akihabara par la sortie Electric Town, tu arrives directement dans le secteur le plus animé. Tu pourras découvrir les grandes enseignes et les façades couvertes de publicités. Te promener dans la rue principale, Chūō-dōri. Repérer les boutiques de jeux vidéo, de mangas et de figurines. Entrer dans quelques magasins qui t'attirent. Le quartier se visite principalement à pied. Les boutiques sont souvent réparties sur plusieurs étages, donc il faut prévoir du temps pour les explorer. Mon conseil : ne te contente pas de regarder les vitrines. Certaines boutiques sont assez discrètes depuis la rue, mais cachent plusieurs étages de marchandises. Étape 2 — Radio Kaikan Durée indicative : 45 minutes à 1 heure. C'est un grand immeuble commercial situé juste à côté de la gare. Tu y trouveras notamment : Des figurines de personnages de mangas et d'animés. Des produits dérivés. Des objets de collection. Des boutiques spécialisées dans différents univers japonais. C'est un endroit intéressant même si tu ne connais pas tous les personnages : tu peux découvrir les objets, les figurines et les produits qui passionnent les collectionneurs japonais. Et attention, certains magasins proposent des objets d'occasion ou de collection qui peuvent être difficiles à trouver ailleurs. À retenir : Radio Kaikan est une bonne première visite, car il se trouve tout près de la gare. Étape 3 — Super Potato : le paradis des jeux vidéo rétro Durée indicative : 30 à 45 minutes. C'est une boutique emblématique d'Akihabara, consacrée aux jeux vidéo anciens. Tu peux y découvrir : Des consoles Nintendo anciennes. Des jeux vidéo rétro. Des jeux et accessoires d'époque. Des consoles Sega, PlayStation et Nintendo 64. Un espace d'arcade rétro. Le magasin est notamment connu pour ses jeux anciens et son ambiance nostalgique. Même si tu n'es pas une grande joueuse, je trouve que ça vaut le détour pour découvrir une facette particulière de la culture japonaise. Et si tu aimes les objets anciens ou les boutiques insolites, tu pourrais bien y passer plus de temps que prévu ! Étape 4 — Les salles d'arcade japonaises Durée indicative : 30 minutes à 1 heure. Akihabara possède de grandes salles de jeux réparties sur plusieurs étages. Tu peux notamment y trouver : Des machines à pince pour attraper des peluches et des figurines. Des jeux de rythme. Des jeux de combat. Des jeux vidéo japonais. Des machines rétro. Tu n'es pas obligée de jouer longtemps : entrer dans une salle et monter quelques étages suffit déjà pour découvrir cette ambiance. Et si tu veux tenter une machine à pince, prévois quelques pièces de 100 yens ! Priorité aux boutiques qui ferment tôt, certaines ferment autour de 20 h. On commence donc par les magasins qui t'intéressent le plus, puis on profite des rues illuminées. Étape 5 — Le sanctuaire Kanda Myōjin Durée indicative : 30 à 45 minutes, trajet à pied compris selon ton rythme. Nous pouvons intégrer un sanctuaire traditionnel à notre soirée consacrée à la culture populaire. Ouvert de 9h-18h (goshuin), 24/24. Le sanctuaire Kanda Myōjin possède une histoire de près de 1 300 ans (fondé en 730) Il est particulièrement intéressant parce qu'il associe traditions japonaises et culture moderne en mêlant histoire Edo, prières pour la prospérité et clin d'œil assumé à la pop Sa proximité avec Akihabara lui vaut notamment d'être fréquenté par des amateurs de mangas et d'animés. - Découvrir son architecture traditionnelle. - Observer les bâtiments et les portes du sanctuaire. - Acheter éventuellement un omamori, une amulette japonaise. Te renseigner sur les goshuin, les calligraphies commémoratives que l'on peut recueillir dans les sanctuaires. Le sanctuaire propose aussi des amulettes destinées à protéger les appareils électroniques. Un clin d'œil amusant dans ce quartier !",
+          "lat": 35.698518,
+          "lon": 139.775484
+        },
+        {
+          "heure": "21:00",
+          "lieu": "Retour à l'appartement",
+          "description": "Depuis Akihabara, prendre la JR Yamanote ou Keihin-Tōhoku jusqu'à Okachimachi (une station). Marcher environ 150 m jusqu'à Ueno-okachimachi. Prendre la ligne Ōedo, direction Tochōmae. Descendre à Wakamatsu-kawada. Terminer à pied jusqu'à l'appartement.Shinjuku Tokyo Apartment – Near Wakamatsu-kawada Station 36-15 Wakamatsu-cho / Shinjuku-ku, Tokyo 〒162-0056 Japan"
+        }
+      ]
+    }
+  ]
+}

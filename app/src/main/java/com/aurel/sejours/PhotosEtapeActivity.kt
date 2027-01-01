@@ -1,12 +1,9 @@
 package com.aurel.sejours
 
 import android.content.Intent
-import android.graphics.BitmapFactory
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +12,8 @@ import androidx.appcompat.widget.AppCompatImageView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.aurel.sejours.data.Db
+import com.aurel.sejours.util.decoderVignette
+import com.aurel.sejours.util.nouvelleVignette
 
 /**
  * Galerie des photos correspondant à une étape :
@@ -80,17 +79,12 @@ class PhotosEtapeActivity : AppCompatActivity() {
         inner class VH(val img: AppCompatImageView) : RecyclerView.ViewHolder(img)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val img = object : AppCompatImageView(parent.context) {
-                override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-                    super.onMeasure(widthSpec, widthSpec) // vignette carrée
-                }
-            }.apply {
+            // Vignette carrée partagée avec la galerie journalière (util/Vignettes).
+            val img = nouvelleVignette(parent.context).apply {
                 layoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                setPadding(6, 6, 6, 6)
             }
             return VH(img)
         }
@@ -110,10 +104,9 @@ class PhotosEtapeActivity : AppCompatActivity() {
         }
 
         private fun chargerVignette(img: AppCompatImageView, uriStr: String) {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-            val bmp = contentResolver.openFileDescriptor(Uri.parse(uriStr), "r")?.use {
-                BitmapFactory.decodeFileDescriptor(it.fileDescriptor, null, opts)
-            }
+            // Décodage partagé avec la galerie journalière (util/Vignettes) :
+            // même rendu, aucun copier-coller entre les deux galeries.
+            val bmp = decoderVignette(contentResolver, uriStr)
             if (bmp != null) img.setImageBitmap(bmp)
         }
     }
