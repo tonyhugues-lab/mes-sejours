@@ -129,6 +129,71 @@ class PhotosJourUiTest {
         assertEquals(3, PhotosJourUi.spanApresPincement(5, PhotosJourUi.SEUIL_RAPPROCHE))
     }
 
+    // --------------------------------------------- consommation du pinch
+
+    @Test
+    fun unDoigtSeulNestJamaisConsommeMemeEnPincementTheorique() {
+        // DOWN un doigt : le scroll et le clic doivent toujours passer.
+        assertFalse(PhotosJourUi.toucheConsommee(PhotosJourUi.TOUCHE_DOWN, 1, false))
+        assertFalse(PhotosJourUi.toucheConsommee(PhotosJourUi.TOUCHE_DOWN, 1, true))
+        // MOVE / UP un doigt sans pincement : passés à la hiérarchie.
+        assertFalse(PhotosJourUi.toucheConsommee(2, 1, false)) // ACTION_MOVE
+        assertFalse(PhotosJourUi.toucheConsommee(PhotosJourUi.TOUCHE_UP, 1, false))
+        assertFalse(PhotosJourUi.toucheConsommee(PhotosJourUi.TOUCHE_CANCEL, 1, false))
+    }
+
+    @Test
+    fun toutEvenementADeuxPointeursEstConsomme() {
+        // Second doigt posé, déplacement et lever d'un doigt : consommés.
+        assertTrue(PhotosJourUi.toucheConsommee(PhotosJourUi.TOUCHE_POINTER_DOWN, 2, false))
+        assertTrue(PhotosJourUi.toucheConsommee(2, 2, true)) // ACTION_MOVE
+        assertTrue(PhotosJourUi.toucheConsommee(PhotosJourUi.TOUCHE_POINTER_UP, 2, true))
+    }
+
+    @Test
+    fun leverFinalApresPincementEstAvalePourBloquerLeClic() {
+        // UP un doigt avec pincement en cours : avalé (sinon la vignette sous
+        // le premier doigt, qui n'a jamais reçu d'UP, resterait en attente).
+        assertTrue(PhotosJourUi.toucheConsommee(PhotosJourUi.TOUCHE_UP, 1, true))
+        assertTrue(PhotosJourUi.toucheConsommee(PhotosJourUi.TOUCHE_CANCEL, 1, true))
+    }
+
+    @Test
+    fun etatPincementDemarreAuSecondDoigtFinitAuDernierLever() {
+        // Démarre au POINTER_DOWN, se termine au UP/CANCEL ou à un nouveau DOWN.
+        assertFalse(PhotosJourUi.pincementEnCoursApres(PhotosJourUi.TOUCHE_DOWN, true))
+        assertTrue(PhotosJourUi.pincementEnCoursApres(PhotosJourUi.TOUCHE_POINTER_DOWN, false))
+        // MOVE et POINTER_UP laissent l'état inchangé.
+        assertTrue(PhotosJourUi.pincementEnCoursApres(2, true))
+        assertTrue(PhotosJourUi.pincementEnCoursApres(PhotosJourUi.TOUCHE_POINTER_UP, true))
+        assertFalse(PhotosJourUi.pincementEnCoursApres(PhotosJourUi.TOUCHE_UP, true))
+        assertFalse(PhotosJourUi.pincementEnCoursApres(PhotosJourUi.TOUCHE_CANCEL, true))
+        // Un geste un doigt ne déclenche jamais de pincement.
+        assertFalse(PhotosJourUi.pincementEnCoursApres(2, false))
+    }
+
+    @Test
+    fun sequencePinchCompleteConsommeDuSecondDoigtAuLever() {
+        // Séquence réelle : DOWN(1) → POINTER_DOWN(2) → MOVE(2) →
+        // POINTER_UP(2) → UP(1). Le premier DOWN passe (clic/scroll), tout
+        // le reste est avalé, et l'état se termine proprement.
+        var pincement = false
+        val consommee = mutableListOf<Boolean>()
+        val suite = listOf(
+            PhotosJourUi.TOUCHE_DOWN to 1,
+            PhotosJourUi.TOUCHE_POINTER_DOWN to 2,
+            2 to 2, // ACTION_MOVE
+            PhotosJourUi.TOUCHE_POINTER_UP to 2,
+            PhotosJourUi.TOUCHE_UP to 1
+        )
+        for ((action, pointeurs) in suite) {
+            consommee.add(PhotosJourUi.toucheConsommee(action, pointeurs, pincement))
+            pincement = PhotosJourUi.pincementEnCoursApres(action, pincement)
+        }
+        assertEquals(listOf(false, true, true, true, true), consommee)
+        assertFalse(pincement) // le geste suivant repart proprement
+    }
+
     // --------------------------------------------- visibilité du bouton
 
     @Test

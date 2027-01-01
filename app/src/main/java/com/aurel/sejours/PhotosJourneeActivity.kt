@@ -137,7 +137,6 @@ class PhotosJourneeActivity : AppCompatActivity() {
         grilleLM = GrilleToutesRangées(this, spanActuel)
         binding.rvGrille.layoutManager = grilleLM
         binding.rvGrille.adapter = AdaptateurGrille()
-        brancherPinch()
 
         demandeurPhotos.demarrer()
     }
@@ -244,6 +243,10 @@ class PhotosJourneeActivity : AppCompatActivity() {
     // et après chaque changement de span appliqué.
     private var facteurCumule = 1f
 
+    // Vrai dès qu'un pincement (≥ 2 pointeurs) est en cours : sert à avaler
+    // l'UP final sans le laisser déclencher le clic d'une vignette.
+    private var pincementEnCours = false
+
     private val detecteurPinch by lazy {
         ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScaleBegin(d: ScaleGestureDetector): Boolean {
@@ -266,25 +269,44 @@ class PhotosJourneeActivity : AppCompatActivity() {
         })
     }
 
-    /** Le pinch est détecté sur la grille ; dès que deux doigts touchent, le
-     *  multi-touch est consommé (requestDisallowInterceptTouchEvent) pour ne
-     *  pas le confondre avec un défilement vertical du écran entier. Un doigt
-     *  seul laisse passer le scroll et les clics vers la grille. */
-    private fun brancherPinch() {
-        binding.rvGrille.setOnTouchListener { v, event ->
-            detecteurPinch.onTouchEvent(event)
-            if (event.pointerCount >= 2) {
-                v.parent?.requestDisallowInterceptTouchEvent(true)
-                true
-            } else {
-                if (event.actionMasked == MotionEvent.ACTION_UP ||
-                    event.actionMasked == MotionEvent.ACTION_CANCEL
-                ) {
-                    v.parent?.requestDisallowInterceptTouchEvent(false)
-                }
-                false
-            }
+    /**
+     * Le pincement est capturé au niveau de l'ACTIVITÉ ([dispatchTouchEvent]) :
+     * c'est le seul endroit qui voit CHAQUE événement tactile avant la
+     * hiérarchie de vues (chaîne ViewRootImpl → DecorView →
+     * Window.Callback/Activity → ViewGroup).
+     *
+     * Pourquoi pas un OnTouchListener sur rvGrille (ni même sur binding.root) :
+     * un ViewGroup ne consulte son propre OnTouchListener que lorsqu'AUCUN de
+     * ses enfants n'a pris la cible tactile. Or la grille est entièrement
+     * recouverte de vignettes cliquables et l'écran défile dans un
+     * NestedScrollView : le premier doigt devient la cible d'une vignette, le
+     * détecteur ne reçoit jamais le second doigt et le pincement ne se
+     * déclenche jamais (symptôme « le pinch ne marche pas », v133).
+     *
+     * Contrat :
+     * - 1 doigt seul → [super.dispatchTouchEvent] : le scroll du écran
+     *   entier et les clics vers les vignettes passent normalement ;
+     * - ≥ 2 pointeurs (du second doigt levé compris) → tout le geste est
+     *   consommé ici : ni le NestedScrollView ni les vignettes ne peuvent
+     *   le transformer en défilement ou en clic, et l'interception résiduelle
+     *   des parents est bloquée via requestDisallowInterceptTouchEvent.
+     * La logique de seuils (quand changer de span) reste dans
+     * [PhotosJourUi.spanApresPincement], seule source de vérité.
+     */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        detecteurPinch.onTouchEvent(ev)
+        val action = ev.actionMasked
+        // Décision de consommation et transition d'état : logique pure dans
+        // [PhotosJourUi.toucheConsommee] / [PhotosJourUi.pincementEnCoursApres].
+        val consommee = PhotosJourUi.toucheConsommee(action, ev.pointerCount, pincementEnCours)
+        val etatAvant = pincementEnCours
+        pincementEnCours = PhotosJourUi.pincementEnCoursApres(action, pincementEnCours)
+        if (pincementEnCours != etatAvant) {
+            // Bloque (ou relâche) l'interception sur le conteneur racine et
+            // tous ses parents : le geste 2 doigts ne doit pas être détourné.
+            binding.root.requestDisallowInterceptTouchEvent(pincementEnCours)
         }
+        return if (consommee) true else super.dispatchTouchEvent(ev)
     }
 
     // ------------------------------------------- slider → grille

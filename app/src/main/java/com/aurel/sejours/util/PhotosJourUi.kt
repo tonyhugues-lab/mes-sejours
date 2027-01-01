@@ -87,6 +87,63 @@ object PhotosJourUi {
         return nouveau.coerceIn(SPAN_MIN, SPAN_MAX)
     }
 
+    // ---------------------------------------------------- consommation du pinch
+    // Décision « quel événement tactile l'activité doit-elle avaler » pour que
+    // le pincement ne soit transformé ni en défilement (NestedScrollView) ni
+    // en clic (vignettes cliquables). Logique pure : les actions sont les
+    // constantes masquées MotionEvent.ACTION_* (DOWN = 0, UP = 1, CANCEL = 3,
+    // POINTER_DOWN = 5, POINTER_UP = 6), transmises par l'activité via
+    // MotionEvent.actionMasked — aucune référence Android d'exécution.
+
+    const val TOUCHE_DOWN = 0
+    const val TOUCHE_UP = 1
+    const val TOUCHE_CANCEL = 3
+    const val TOUCHE_POINTER_DOWN = 5
+    const val TOUCHE_POINTER_UP = 6
+
+    /**
+     * [actionMasque] est l'action masquée de l'événement, [nbPointeurs] le
+     * nombre de pointeurs posés, [pincementEnCours] l'état du pincement
+     * AVANT traitement. Renvoie vrai si l'événement doit être consommé au
+     * niveau de l'activité (faux : il passe à la hiérarchie de vues).
+     *
+     * Règles :
+     * - [TOUCHE_DOWN] (nouveau geste un doigt) : jamais consommé — le
+     *   défilement et le clic doivent passer ;
+     * - tout événement à ≥ 2 pointeurs ([TOUCHE_POINTER_DOWN], MOVE,
+     *   [TOUCHE_POINTER_UP]) : consommé — le geste appartient au pincement
+     *   jusqu'au lever du dernier doigt ;
+     * - [TOUCHE_UP] / [TOUCHE_CANCEL] : consommés seulement si un pincement
+     *   est en cours (on avale l'UP final pour que la vignette sous le
+     *   premier doigt ne le transforme pas en clic), passés sinon.
+     */
+    fun toucheConsommee(
+        actionMasque: Int,
+        nbPointeurs: Int,
+        pincementEnCours: Boolean
+    ): Boolean {
+        return when {
+            actionMasque == TOUCHE_DOWN -> false
+            nbPointeurs >= 2 -> true
+            else -> pincementEnCours
+        }
+    }
+
+    /**
+     * Nouvel état du pincement APRÈS traitement de [actionMasque], sachant
+     * l'état [pincementEnCours] avant : un pincement démarre au
+     * [TOUCHE_POINTER_DOWN] (second doigt posé) et se termine au lever du
+     * dernier doigt ([TOUCHE_UP] / [TOUCHE_CANCEL]) ou à un nouveau
+     * [TOUCHE_DOWN] ; MOVE et [TOUCHE_POINTER_UP] le laissent inchangé.
+     */
+    fun pincementEnCoursApres(actionMasque: Int, pincementEnCours: Boolean): Boolean {
+        return when (actionMasque) {
+            TOUCHE_DOWN, TOUCHE_UP, TOUCHE_CANCEL -> false
+            TOUCHE_POINTER_DOWN -> true
+            else -> pincementEnCours
+        }
+    }
+
     /**
      * Hauteur de la grille en pixels : nombre de rangées × côté de la
      * cellule carrée. La galerie journalière impose cette hauteur à sa
