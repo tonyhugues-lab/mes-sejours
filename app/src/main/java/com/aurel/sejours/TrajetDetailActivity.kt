@@ -199,19 +199,17 @@ class TrajetDetailActivity : AppCompatActivity() {
             val fin = ptsLegs.lastOrNull { it.isNotEmpty() }?.last()
 
             val all = ArrayList<GeoPoint>()
-            val polylignes = ArrayList<org.osmdroid.views.overlay.Polyline>()
             for (i in 0 until jl.length()) {
                 val pts = ptsLegs[i]
                 if (pts.size < 2) continue
                 val leg = jl.getJSONObject(i)
-                val pl = org.osmdroid.views.overlay.Polyline()
-                pl.setPoints(pts)
-                pl.outlinePaint.color = BilletViews.couleurMode(leg.optString("mode", ""))
-                pl.outlinePaint.strokeWidth = 8f
-                polylignes.add(pl)
+                // Maquette 1 validée 2027-01-02 : trait plein + contour blanc
+                // façon Google Maps (couleur de mode conservée) ; les deux
+                // polylignes sont ajoutées à la carte par StyleTrace AVANT
+                // les marqueurs (ordre de dessin conservé).
+                StyleTrace.ajoute(map, pts, BilletViews.couleurMode(leg.optString("mode", "")))
                 all.addAll(pts)
             }
-            map.overlays.addAll(polylignes)
 
             // Pastilles numérotées par leg, sauf aux extrémités (gérées en dessous).
             // Bulle au même format que les extrémités : icône + nom (étape, sinon

@@ -324,12 +324,14 @@ class CarteJournee(
         traces.clear()
         for (t in tracesSauv) {
             if (t.pts.size < 2) continue
-            val pl = Polyline(map)
-            pl.setPoints(t.pts.map { GeoPoint(it[0], it[1]) })
-            pl.color = Color.parseColor("#1976D2")
-            pl.width = 8f
-            map.overlays.add(pl)
-            traces.add(pl)
+            // Maquette 1 validée 2027-01-02 : trait teal + contour blanc
+            // façon Google Maps. LES DEUX polylignes vont dans `traces` :
+            // la boucle de retrait au-dessus les enlèvera toutes.
+            val (contour, trait) = StyleTrace.ajoute(
+                map, t.pts.map { GeoPoint(it[0], it[1]) }, Color.parseColor("#00796B")
+            )
+            traces.add(contour)
+            traces.add(trait)
         }
         // Segments de marche pointillés (s'ils sont activés) : tracés avant
         // les marqueurs pour que ceux-ci restent au-dessus.

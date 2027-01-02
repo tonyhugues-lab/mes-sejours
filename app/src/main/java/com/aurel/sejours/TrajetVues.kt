@@ -324,6 +324,44 @@ object BilletViews {
     }
 }
 
+/** Style des traits d'itinéraire des cartes.
+ *  Maquette 1 validée 2027-01-02 : trait plein + contour blanc façon
+ *  Google Maps, extrémités arrondies. */
+object StyleTrace {
+    /** Largeur du trait coloré (px). */
+    const val LARGEUR_TRAIT = 10f
+
+    /** Largeur du contour blanc (px) : 3 px de chaque côté du trait. */
+    const val LARGEUR_CONTOUR = 16f
+
+    /** Couleur du contour (blanc). */
+    const val CONTOUR = android.graphics.Color.WHITE
+
+    /** Trace un itinéraire façon Google Maps : contour blanc puis trait
+     *  coloré (même géométrie), ajoutés à [map.overlays] DANS CET ORDRE —
+     *  le dessin osmdroid suit l'ordre d'ajout, le contour reste donc
+     *  dessous le trait. Extrémités et jonctions arrondies (Paint.Cap/Join
+     *  ROUND). Retourne la paire (contour, trait) pour retrait/redessin. */
+    fun ajoute(
+        map: MapView, pts: List<GeoPoint>, couleur: Int,
+        largeurTrait: Float = LARGEUR_TRAIT,
+        largeurContour: Float = LARGEUR_CONTOUR
+    ): Pair<Polyline, Polyline> {
+        fun polyligne(largeur: Float, c: Int) = Polyline().apply {
+            setPoints(pts)
+            setColor(c)
+            setWidth(largeur)
+            outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
+            outlinePaint.strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+        val contour = polyligne(largeurContour, CONTOUR)
+        val trait = polyligne(largeurTrait, couleur)
+        map.overlays.add(contour) // le contour est AJOUTÉ avant le trait : dessous
+        map.overlays.add(trait)
+        return contour to trait
+    }
+}
+
 /** Mini-carte osmdroid : tracé + pastilles + zoom après mesure. */
 object MiniCarte {
 
@@ -621,15 +659,16 @@ object MiniCarte {
         return android.graphics.drawable.BitmapDrawable(context.resources, bmp)
     }
 
-    /** Trace la polyligne ; les extrémités sont ajoutées par l'appelant via
-     *  [marqueursExtremite] (numéro d'étape ou hôtel, jamais de bulle vide). */
+    /** Trace la polyligne (maquette 1 validée 2027-01-02 : trait teal +
+     *  contour blanc, proportions réduites pour la mini-carte) ; les
+     *  extrémités sont ajoutées par l'appelant via [marqueursExtremite]
+     *  (numéro d'étape ou hôtel, jamais de bulle vide). */
     fun tracer(map: MapView, geo: List<GeoPoint>) {
         if (geo.size < 2) return
-        val pl = Polyline()
-        pl.setPoints(geo)
-        pl.outlinePaint.color = 0xFF1976D2.toInt()
-        pl.outlinePaint.strokeWidth = 8f
-        map.overlays.add(pl)
+        StyleTrace.ajoute(
+            map, geo, Color.parseColor("#00796B"),
+            largeurTrait = 6f, largeurContour = 10f
+        )
     }
 
     /** Zoome sur le tracé dès que la carte a une taille réelle. */
